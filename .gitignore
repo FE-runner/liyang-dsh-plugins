@@ -1,3 +1,35 @@
+# macOS / Windows
 .DS_Store
+Thumbs.db
+Desktop.ini
+
+# 编辑器
+.idea/
+*.swp
+*.swo
+*~
+
+# 依赖
 node_modules/
+
+# 日志
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 本地环境变量
+.env
+.env.*
+!.env.example
+
+# 构建与测试产物
+dist/
+coverage/
+*.tsbuildinfo
+.eslintcache
+.cache/
+
+# 临时文件
 *.tmp
