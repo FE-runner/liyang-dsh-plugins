@@ -52,10 +52,12 @@ jobs:
             echo "version=${tag##*-v}" >> "$GITHUB_OUTPUT"
           fi
 
+      # No registry-url here on purpose: it makes setup-node write an .npmrc with a
+      # placeholder _authToken, and npm then tries token auth instead of the OIDC
+      # identity. The default registry is already registry.npmjs.org.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: https://registry.npmjs.org
 
       # Runners ship npm 10.x; trusted publishing needs 11.5.1 or newer.
       - name: Upgrade npm for trusted publishing
