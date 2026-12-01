@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Multi-model verify",
+    "description": "Analyses one task with two models, then has a third model audit and arbitrate the two reports under anonymous labels. Analyst and reviewer routes are saved once and reused.",
+    "detail": "docs/DETAIL.md"
+  }
+}

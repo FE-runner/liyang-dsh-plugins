@@ -1,0 +1,9 @@
+# Bundle patch for dsh-multi-model-verify.
+#
+# The row mounts the Host half: the multi_model_verify and
+# multi_model_verify_preset tools. Preset routes live in this row's `config`,
+# so they survive upgrades and appear in the plugin settings form.
+- insert:
+    - id: dsh-multi-model-verify
+      name: 'dsh-multi-model-verify'
+      config: {}
