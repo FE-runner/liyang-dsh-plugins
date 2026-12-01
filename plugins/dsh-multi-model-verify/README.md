@@ -1,4 +1,4 @@
-# dsh-multi-model-verify
+# @lyhx/dsh-multi-model-verify
 
 DSH 插件：两个模型并排分析同一任务，第三个模型在匿名标签下审核并裁决。
 
@@ -13,4 +13,4 @@ npm test
 安装：
 
 - 本地目录：**Plugins → Add plugin** 选择本目录，或由 Agent 用插件管理器安装本地目录。
-- 发布到 npm 后：`dsh plugin --profile <profile> add dsh-multi-model-verify`。
+- 发布到 npm 后：`dsh plugin --profile <profile> add @lyhx/dsh-multi-model-verify`。

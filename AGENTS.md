@@ -6,7 +6,7 @@
 
 - 新插件建在 `plugins/` 下，一个插件一个独立目录。目录浅一点是硬要求：插件市场的 CI 只从仓库根或 `packages/`、`plugins/`、`apps/` 子包读取 `package.json` 里的 `dsh.bundle`，放到别处会被判为不可安装。
 - 每个插件目录至少包含 `index.js`、`lib/`、`cordis.patch.yml`、`locale/{zh,en}.json`、`README.md`、`LICENSE`、`package.json`、`tests/`。
-- 插件 `package.json` 不设 `private`（这些包要能被 `dsh plugin add` 安装、能发 npm），需声明 `dsh.bundle.patch`、`dsh.manifestVersion`，并写指向本仓库的 `repository.directory`；宿主能力用 `peerDependencies`（如 `@deepseek-ai/dsh-tools`），不引入第三方运行时依赖。
+- 插件 `package.json` 不设 `private`（这些包要能被 `dsh plugin add` 安装、能发 npm），包名统一用 `@lyhx/` scope（如 `@lyhx/dsh-multi-model-verify`），需声明 `dsh.bundle.patch`、`dsh.manifestVersion`，并写指向本仓库的 `repository.directory`；宿主能力用 `peerDependencies`（如 `@deepseek-ai/dsh-tools`），不引入第三方运行时依赖。
 - 纯逻辑放 `lib/`，不碰宿主服务与 I/O，便于 `node --test` 直接覆盖；宿主接线只写在 `index.js`。
 - 图标分两处：DSH 界面用 `icon.svg`；市场卡片只收 GitHub 图床的位图，`assets/icon-180.png` 由 `scripts/render-icon.py` 生成，改图形时两处都要更新。
 - 根目录不建 `package.json`、不做 workspace；多个插件的测试各跑各的，需要统一命令时再一起评估。

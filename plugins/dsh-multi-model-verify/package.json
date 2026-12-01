@@ -1,5 +1,5 @@
 {
-  "name": "dsh-multi-model-verify",
+  "name": "@lyhx/dsh-multi-model-verify",
   "version": "0.1.0",
   "type": "module",
   "description": "Two-model parallel analysis with a blind third-model arbitration; roles are preset once and reused.",

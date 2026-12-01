@@ -5,5 +5,5 @@
 # so they survive upgrades and appear in the plugin settings form.
 - insert:
     - id: dsh-multi-model-verify
-      name: 'dsh-multi-model-verify'
+      name: '@lyhx/dsh-multi-model-verify'
       config: {}
