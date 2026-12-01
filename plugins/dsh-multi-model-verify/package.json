@@ -1,6 +1,6 @@
 {
   "name": "@lyhx/dsh-multi-model-verify",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "description": "Two-model parallel analysis with a blind third-model arbitration; roles are preset once and reused.",
   "license": "MIT",
@@ -18,11 +18,13 @@
   ],
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "client.js",
     "lib",
     "cordis.patch.yml",
     "locale/*.json",
@@ -32,7 +34,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test tests/core.test.mjs tests/preset.test.mjs"
+    "test": "node --test tests/core.test.mjs tests/preset.test.mjs tests/settings-api.test.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.2.1-rc.1 <0.3.0-0"
@@ -40,6 +42,14 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-settings-general"
+      ]
     },
     "manifestVersion": 1
   }

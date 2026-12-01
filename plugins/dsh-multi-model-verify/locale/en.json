@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Multi-model verify",
-    "description": "Analyses one task with two models, then has a third model audit and arbitrate the two reports under anonymous labels. Analyst and reviewer routes are saved once and reused.",
+    "description": "Analyses one task with two models, then has a third model audit and arbitrate the two reports under anonymous labels. Analyst and reviewer routes are set on the plugin's Settings page or saved once for reuse.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -10,6 +10,7 @@ import {
   sameRoute,
   textOf,
 } from "./lib/core.js";
+import { ApiError, createSettingsApi } from "./lib/api.js";
 import { clearPreset, loadPreset, presetPath, savePreset } from "./lib/preset.js";
 
 export const name = "dsh-multi-model-verify";
@@ -17,6 +18,8 @@ export const inject = ["tools"];
 
 const DEFAULT_TIMEOUT_MINUTES = 10;
 const DEFAULT_PROVIDER = "spawn";
+/** Route prefix of the settings page's own JSON API. */
+const ROUTE = "/dsh-multi-model-verify/api";
 const ROLES = ["analyst1", "analyst2", "reviewer"];
 const ROLE_LABEL = { analyst1: "分析员 1", analyst2: "分析员 2", reviewer: "审核员" };
 
@@ -103,6 +106,44 @@ async function runChild(subagents, providerName, parent, route, promptText, { la
   } finally {
     await activation.dispose().catch(() => {});
   }
+}
+
+function json(res, status, body) {
+  if (res.headersSent) return;
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
+async function readJsonBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const text = Buffer.concat(chunks).toString("utf8");
+  if (!text.trim()) return {};
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new ApiError(400, "请求体不是合法 JSON");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new ApiError(400, "请求体必须是 JSON 对象");
+  return parsed;
+}
+
+/** Every provider/model the Host catalog offers, for the settings page pickers. */
+async function listModelRoutes(ctx) {
+  const llm = ctx.get("llm");
+  if (llm === undefined) return [];
+  const routes = [];
+  for (const provider of llm.listProviders?.() ?? []) {
+    let models = [];
+    try {
+      models = await llm.listModels(provider.id);
+    } catch {
+      continue;
+    }
+    for (const model of models ?? []) routes.push({ provider: provider.id, model: model.id });
+  }
+  return routes;
 }
 
 function render(result) {
@@ -299,6 +340,48 @@ export function apply(ctx) {
           }),
           "dsh-multi-model-verify: multi_model_verify_preset tool",
         ),
+    );
+  });
+
+  // The settings page reads and writes the same preset through this route, so the
+  // page and the tools share one validated store.
+  ctx.inject(["webServer", "connection"], (web) => {
+    const api = createSettingsApi({
+      loadPreset,
+      savePreset,
+      clearPreset,
+      presetPath,
+      listRoutes: () => listModelRoutes(ctx),
+    });
+    web.effect(
+      () =>
+        web.webServer.register({
+          kind: "prefix",
+          path: ROUTE,
+          handler: async (req, res) => {
+            if (web.connection.requestRejection(req) !== undefined) {
+              json(res, 403, { ok: false, error: "forbidden" });
+              return;
+            }
+            if (req.method !== "POST") {
+              json(res, 405, { ok: false, error: "method not allowed" });
+              return;
+            }
+            const method = new URL(req.url ?? "/", "http://dsh.internal").pathname.slice(ROUTE.length + 1);
+            if (!Object.hasOwn(api, method)) {
+              json(res, 404, { ok: false, error: `unknown method ${method}` });
+              return;
+            }
+            try {
+              const body = await readJsonBody(req);
+              json(res, 200, { ok: true, value: await api[method](body) });
+            } catch (error) {
+              const status = error instanceof ApiError ? error.status : 500;
+              json(res, status, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            }
+          },
+        }),
+      "dsh-multi-model-verify: settings page route",
     );
   });
 }

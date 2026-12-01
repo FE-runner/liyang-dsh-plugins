@@ -21,6 +21,20 @@
 
 修改预设：调用 `multi_model_verify_preset`（`get` / `set` / `clear`）。预设保存在 `$DSH_HOME/dsh-multi-model-verify/preset.json`，对所有会话生效。
 
+## 可视化配置
+
+设置页 **Settings → 多模型验证** 提供三个角色的可视化编辑：每个角色选供应商、模型与思考强度（`minimal` / `low` / `medium` / `high` / `xhigh` / `max`，留空为默认），并可设单次调用的时间预算（分钟）。保存写回同一份 `preset.json`，校验规则与工具一致：非法路由被拒绝且不改动文件；页面还会在「两位分析员同模型」或「审核员与某位分析员同模型」时给出警告，并显示预设文件的绝对路径。
+
+页面与工具共用一条宿主路由 `POST /dsh-multi-model-verify/api/{get|set|clear}`，响应为 `{ ok, value }`，因此不存在两套保存规则。
+
+为什么不复用宿主的插件设置表单：DSH 的设置表单只编辑「由 profile 根 Include 独占寻址」的条目，而 bundle 经自身 patch 插入的行不在该范围内；表单也只暴露 `.volatile()` 字段。因此本插件自带页面，并在 `package.json` 的 `dsh.client` 里声明浏览器半。
+
+已知限制：
+
+- 页面文案目前只有中文，`settings.section` 的导航标签是固定字符串，没有接客户端 locale 服务。
+- 页面内拆分 `provider/model[:effort]` 的规则与 `lib/core.js` 的 `parseRoute` 是两处实现，改规则必须同步。
+- 没有浏览器自动化时，页面渲染与交互只能人工确认；HTTP 路由可先用 `POST` 探测是否已装载（未注册的路径在宿主里返回 405/404）。
+
 ## 局限
 
 - 只在子 Agent 后端支持指定模型时可用；后端不支持会直接报错，不会静默退回同模型。
