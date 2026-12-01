@@ -29,10 +29,9 @@
 | --- | --- |
 | `/lyhx-multi_model_verify <任务文本>` | 按预设跑一次 |
 | `/lyhx-multi_model_verify --blind=false <任务文本>` | 公开评审（默认盲评） |
-| `/lyhx-multi_model_verify --timeout=6 <任务文本>` | 覆盖本次时间预算（分钟） |
 | `/lyhx-multi_model_verify --analyst1=<provider/model[:effort]> --analyst2=<…> --reviewer=<…> <任务文本>` | 覆盖本次路由，不改预设 |
 | `/lyhx-multi_model_verify preset` | 查看预设与文件路径 |
-| `/lyhx-multi_model_verify preset set analyst1=<…> analyst2=<…> reviewer=<…> timeout=<分钟> provider=<子 Agent 后端>` | 写入预设（路由写空值表示清除该角色） |
+| `/lyhx-multi_model_verify preset set analyst1=<…> analyst2=<…> reviewer=<…> provider=<子 Agent 后端>` | 写入预设（路由写空值表示清除该角色） |
 | `/lyhx-multi_model_verify preset clear` | 删除预设文件 |
 | `/lyhx-multi_model_verify help` | 完整用法 |
 
@@ -42,7 +41,7 @@
 
 ## 可视化配置
 
-设置页 **Settings → 多模型验证** 提供三个角色的可视化编辑：每个角色选供应商、模型与思考强度（`minimal` / `low` / `medium` / `high` / `xhigh` / `max`，留空为默认），并可设单次调用的时间预算（分钟）。保存写回同一份 `preset.json`，校验规则与工具一致：非法路由被拒绝且不改动文件；页面还会在「两位分析员同模型」或「审核员与某位分析员同模型」时给出警告，并显示预设文件的绝对路径。
+设置页 **Settings → 多模型验证** 提供三个角色的可视化编辑：每个角色选供应商、模型与思考强度（`minimal` / `low` / `medium` / `high` / `xhigh` / `max`，留空为默认）。保存写回同一份 `preset.json`，校验规则与工具一致：非法路由被拒绝且不改动文件；页面还会在「两位分析员同模型」或「审核员与某位分析员同模型」时给出警告，并显示预设文件的绝对路径。
 
 页面与工具共用一条宿主路由 `POST /dsh-multi-model-verify/api/{get|set|clear}`，响应为 `{ ok, value }`，因此不存在两套保存规则。
 
@@ -58,6 +57,7 @@
 
 - 只在子 Agent 后端支持指定模型时可用；后端不支持会直接报错，不会静默退回同模型。
 - 两路分析员是同一个模型时仍会执行，但会在结果里给出警告：同模型盲点无法通过盲评消除。
-- 单次调用受时间预算约束（默认 10 分钟）；超时会取消全部子 Agent 并报出原因。
+- 一次运行没有时间上限：它持续到三个子 Agent 都返回，或到你取消调用为止。取消会同时终止子 Agent；不存在「父级先放弃、子 Agent 还在跑」的中间状态，因此重发同一个任务不会额外起 Agent。
+- 宿主自带的工具调用超时策略只保护在工具定义里声明了 `timeoutMs` 的工具；本插件的工具没有声明，所以时间边界完全由取消决定。
 - 审核员的裁决质量依赖其自身能力；插件只保证匿名与流程对等，不保证裁决一定正确。
-- 斜杠命令是一次阻塞执行：期间没有流式进度，结果在裁决完成后一次性呈现；取消走命令自身的取消信号与时间预算。
+- 斜杠命令是一次阻塞执行：期间没有流式进度，结果在裁决完成后一次性呈现；取消走命令自身的取消信号。
