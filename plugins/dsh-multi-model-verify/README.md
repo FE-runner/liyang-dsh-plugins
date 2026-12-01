@@ -4,6 +4,7 @@ DSH 插件：两个模型并排分析同一任务，第三个模型在匿名标�
 
 - 工具：`multi_model_verify`、`multi_model_verify_preset`
 - 命令：`/lyhx-multi_model_verify`（`/lyhx-multi_model_verify <任务文本>` 直接跑一次；`/lyhx-multi_model_verify help` 看完整用法，含 `preset` 读写）
+- 不重复付费：任务文本、三个角色的路由与盲评开关都相同的请求不会再次起子 Agent——正在跑的会接入，已完成的成果在 15 分钟内复用；要强制重跑加 `--fresh`
 - 设置页：**Settings → 多模型验证**（三个角色的供应商/模型/思考强度）
 - 预设：保存在 `$DSH_HOME/dsh-multi-model-verify/preset.json`，全机共用；设置页、工具与命令读写同一份
 - 只依赖宿主内置的 `tools`、`commands`、`webServer`、`connection` 与 `subagents` 服务，无第三方依赖
