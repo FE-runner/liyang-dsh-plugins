@@ -63,10 +63,9 @@ export function savePreset(patch, path = presetPath()) {
     if (patch[field] === undefined) continue;
     next[field] = patch[field] === "" ? "" : normalizeRoute(field, patch[field]);
   }
-  if (patch.timeoutMinutes !== undefined) {
-    if (!(Number.isFinite(patch.timeoutMinutes) && patch.timeoutMinutes > 0)) throw new Error("timeoutMinutes 必须是正数");
-    next.timeoutMinutes = patch.timeoutMinutes;
-  }
+  // A run has no time budget any more; drop the field a previous version stored so
+  // the file stops advertising a knob that nothing reads.
+  delete next.timeoutMinutes;
   if (patch.subagentProvider !== undefined) {
     if (typeof patch.subagentProvider !== "string" || !patch.subagentProvider.trim()) throw new Error("subagentProvider 必须是非空字符串");
     next.subagentProvider = patch.subagentProvider.trim();

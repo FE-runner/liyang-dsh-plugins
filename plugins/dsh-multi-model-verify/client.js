@@ -92,7 +92,6 @@ window.__ModuleLoader__.load({
     function draftOf(preset) {
       const draft = {};
       for (const role of ROLES) draft[role.key] = splitRole(preset?.[role.key]);
-      draft.timeoutMinutes = typeof preset?.timeoutMinutes === 'number' ? String(preset.timeoutMinutes) : '';
       return draft;
     }
 
@@ -175,12 +174,6 @@ window.__ModuleLoader__.load({
         try {
           const patch = {};
           for (const role of ROLES) patch[role.key] = joinRole(draft[role.key]);
-          const minutes = draft.timeoutMinutes.trim();
-          if (minutes) {
-            const value = Number(minutes);
-            if (!Number.isFinite(value) || value <= 0) throw new Error('时间预算必须是正数（分钟）');
-            patch.timeoutMinutes = value;
-          }
           applyValue(await call('set', { patch }));
           setStatus('已保存。下一次调用 multi_model_verify 时生效。');
         } catch (failure) {
@@ -267,18 +260,6 @@ window.__ModuleLoader__.load({
             ),
           );
         }),
-        h('label', { style: { ...style.field, maxWidth: '220px' } },
-          h('span', { style: style.fieldLabel }, '单次调用时间预算（分钟）'),
-          h('input', {
-            type: 'number',
-            min: '1',
-            step: '1',
-            value: draft.timeoutMinutes,
-            placeholder: '10',
-            style: style.control,
-            onChange: (event) => edit('timeoutMinutes', null, event.target.value),
-          }),
-        ),
         warnings.length ? h('div', null, ...warnings.map((line, index) => h('p', { key: index, style: style.warn }, `警告：${line}`))) : null,
         h('div', { style: style.actions },
           h('button', { type: 'submit', style: style.primary, disabled: saving }, saving ? '保存中…' : '保存'),

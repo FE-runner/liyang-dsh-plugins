@@ -23,7 +23,6 @@ import { clearPreset, loadPreset, presetPath, savePreset } from "./lib/preset.js
 export const name = "dsh-multi-model-verify";
 export const inject = ["tools"];
 
-const DEFAULT_TIMEOUT_MINUTES = 10;
 const DEFAULT_PROVIDER = "spawn";
 /** Route prefix of the settings page's own JSON API. */
 const ROUTE = "/dsh-multi-model-verify/api";
@@ -66,29 +65,10 @@ async function pickOtherModel(agent, rootCtx, exclude) {
   return undefined;
 }
 
-/** Shared deadline for one verification run; aborting it cancels every child. */
-class TimeBudget {
-  constructor(minutes, outerSignal) {
-    const ms = Math.max(1, minutes) * 60_000;
-    this.controller = new AbortController();
-    this.reason = undefined;
-    this.timer = setTimeout(() => {
-      this.reason = `超过 ${minutes} 分钟时间预算`;
-      this.controller.abort(new Error(this.reason));
-    }, ms);
-    this.timer.unref?.();
-    this.signal = outerSignal === undefined ? this.controller.signal : AbortSignal.any([outerSignal, this.controller.signal]);
-  }
-
-  explain(error) {
-    if (this.reason !== undefined) return this.reason;
-    if (this.signal.aborted) return "调用被取消";
-    return error instanceof Error ? error.message : String(error);
-  }
-
-  dispose() {
-    clearTimeout(this.timer);
-  }
+/** Human-readable reason for one failed child or run. */
+function explain(error, signal) {
+  if (signal?.aborted) return "调用被取消";
+  return error instanceof Error ? error.message : String(error);
 }
 
 async function runChild(subagents, providerName, parent, route, promptText, { label, signal }) {
@@ -195,9 +175,11 @@ async function resolveRoutes(agent, rootCtx, preset, args) {
 /**
  * Run one full verification: two analysts in parallel, then the reviewer over
  * their anonymous reports. Shared by the tool and the `/lyhx-multi_model_verify` command so
- * both entries resolve routes, enforce the budget, and report failures the same way.
+ * both entries resolve routes and report failures the same way. A run has no time
+ * budget: it lasts until the models finish or the caller cancels, so it can never
+ * abandon children that a retry would then start again.
  * @param {{ subagents: object, agent: object, rootCtx: object,
- *   args: { task: string, blind?: boolean, timeoutMinutes?: number } & Record<string, unknown>,
+ *   args: { task: string, blind?: boolean } & Record<string, unknown>,
  *   outerSignal?: AbortSignal }} input
  * @returns {Promise<{ error: string } | Record<string, unknown>>} the result object.
  */
@@ -208,8 +190,6 @@ async function runVerification({ subagents, agent, rootCtx, args, outerSignal })
   } catch (error) {
     return { error: error.message };
   }
-  const minutes = args.timeoutMinutes ?? preset.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
-  const budget = new TimeBudget(minutes, outerSignal);
   try {
     const resolved = await resolveRoutes(agent, rootCtx, preset, args);
     if (resolved.error !== undefined) return { error: resolved.error };
@@ -224,14 +204,16 @@ async function runVerification({ subagents, agent, rootCtx, args, outerSignal })
     const blind = args.blind ?? true;
     const mapping = blind ? blindMapping() : { X: "analyst1", Y: "analyst2" };
     const settled = await Promise.allSettled([
-      runChild(subagents, providerName, agent, routes.analyst1, analystPrompt, { label: "analyst-1", signal: budget.signal }),
-      runChild(subagents, providerName, agent, routes.analyst2, analystPrompt, { label: "analyst-2", signal: budget.signal }),
+      runChild(subagents, providerName, agent, routes.analyst1, analystPrompt, { label: "analyst-1", signal: outerSignal }),
+      runChild(subagents, providerName, agent, routes.analyst2, analystPrompt, { label: "analyst-2", signal: outerSignal }),
     ]);
 
     const reports = {};
     for (const [index, role] of ["analyst1", "analyst2"].entries()) {
       const outcome = settled[index];
-      if (outcome.status === "rejected") return { error: `${ROLE_LABEL[role]}执行失败：${budget.explain(outcome.reason)}` };
+      // A cancelled call is not a role failure: report the cancellation itself.
+      if (outerSignal?.aborted) return { error: explain(undefined, outerSignal) };
+      if (outcome.status === "rejected") return { error: `${ROLE_LABEL[role]}执行失败：${explain(outcome.reason, outerSignal)}` };
       if (outcome.value.stopReason !== "completed") {
         const detail = outcome.value.diagnostic === undefined ? "" : `：${outcome.value.diagnostic}`;
         return { error: `${ROLE_LABEL[role]}未正常完成（${outcome.value.stopReason}）${detail}` };
@@ -246,7 +228,7 @@ async function runVerification({ subagents, agent, rootCtx, args, outerSignal })
       agent,
       routes.reviewer,
       buildReviewerPrompt(args.task, { X: reports[mapping.X], Y: reports[mapping.Y] }),
-      { label: "reviewer", signal: budget.signal },
+      { label: "reviewer", signal: outerSignal },
     );
     if (verdict.stopReason !== "completed" || !verdict.text) {
       const detail = verdict.diagnostic === undefined ? "" : `：${verdict.diagnostic}`;
@@ -264,9 +246,7 @@ async function runVerification({ subagents, agent, rootCtx, args, outerSignal })
       warnings,
     };
   } catch (error) {
-    return { error: budget.explain(error) };
-  } finally {
-    budget.dispose();
+    return { error: explain(error, outerSignal) };
   }
 }
 
@@ -328,7 +308,6 @@ export function apply(ctx) {
               analyst1: { type: "string", description: "Route for analyst 1 as `provider/model[:effort]`." },
               analyst2: { type: "string", description: "Route for analyst 2 as `provider/model[:effort]`." },
               reviewer: { type: "string", description: "Route for the reviewer as `provider/model[:effort]`." },
-              timeoutMinutes: { type: "number", description: "Time budget for one verification run, in minutes." },
               subagentProvider: { type: "string", description: "Registered subagent backend that supports per-child model selection; normally `spawn`." },
             },
             output: { schema: { type: "json" }, render: (_args, value) => [{ type: "text", text: JSON.stringify(value, null, 2) }] },
@@ -338,7 +317,6 @@ export function apply(ctx) {
                 if (args.action === "clear") return { cleared: clearPreset(), path: presetPath() };
                 const patch = {};
                 for (const field of ROLES) if (args[field] !== undefined) patch[field] = args[field];
-                if (args.timeoutMinutes !== undefined) patch.timeoutMinutes = args.timeoutMinutes;
                 if (args.subagentProvider !== undefined) patch.subagentProvider = args.subagentProvider;
                 if (Object.keys(patch).length === 0) return { error: "set 未提供任何要修改的字段" };
                 return { preset: savePreset(patch), path: presetPath() };

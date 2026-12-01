@@ -23,19 +23,25 @@ test("set 写入并规范化，get 读回", () => {
 
 test("重复 set 合并字段而不是覆盖整个预设", () => {
   const file = path("merge.json");
-  savePreset({ analyst1: "p/a", analyst2: "p/b", timeoutMinutes: 5 }, file);
+  savePreset({ analyst1: "p/a", analyst2: "p/b" }, file);
   savePreset({ reviewer: "p/c" }, file);
-  assert.deepEqual(loadPreset(file), { analyst1: "p/a", analyst2: "p/b", timeoutMinutes: 5, reviewer: "p/c" });
+  assert.deepEqual(loadPreset(file), { analyst1: "p/a", analyst2: "p/b", reviewer: "p/c" });
 });
 
-test("非法路由与非法时间预算被拒绝，且不改动已有文件", () => {
+test("非法路由被拒绝，且不改动已有文件", () => {
   const file = path("reject.json");
   savePreset({ analyst1: "p/a" }, file);
   const before = readFileSync(file, "utf8");
   assert.throws(() => savePreset({ analyst2: "no-slash" }, file), /不是合法的 provider\/model/);
-  assert.throws(() => savePreset({ timeoutMinutes: 0 }, file), /timeoutMinutes/);
-  assert.throws(() => savePreset({ timeoutMinutes: Number.NaN }, file), /timeoutMinutes/);
   assert.equal(readFileSync(file, "utf8"), before);
+});
+
+test("旧版本写入的 timeoutMinutes 在下次保存时被清除", () => {
+  const file = path("legacy.json");
+  writeFileSync(file, JSON.stringify({ analyst1: "p/a", timeoutMinutes: 6 }), "utf8");
+  const next = savePreset({ reviewer: "p/r" }, file);
+  assert.equal("timeoutMinutes" in next, false);
+  assert.deepEqual(loadPreset(file), { analyst1: "p/a", reviewer: "p/r" });
 });
 
 test("损坏的预设文件报错且不被空对象覆盖", () => {

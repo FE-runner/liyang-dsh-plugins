@@ -27,9 +27,9 @@ function harness(initial = {}) {
 }
 
 test("get 返回预设、文件路径与可选路由", async () => {
-  const { api } = harness({ analyst1: "blueai/m1", timeoutMinutes: 6 });
+  const { api } = harness({ analyst1: "blueai/m1", reviewer: "blueai/m3" });
   const value = await api.get();
-  assert.deepEqual(value.preset, { analyst1: "blueai/m1", timeoutMinutes: 6 });
+  assert.deepEqual(value.preset, { analyst1: "blueai/m1", reviewer: "blueai/m3" });
   assert.equal(value.path, "/tmp/preset.json");
   assert.deepEqual(value.routes, [{ provider: "blueai", model: "m1" }]);
 });

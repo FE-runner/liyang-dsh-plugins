@@ -13,7 +13,7 @@ export const VERIFY_COMMAND = "lyhx-multi_model_verify";
 
 /** One-line usage, shown with every grammar error. */
 export const VERIFY_USAGE =
-  `用法：/${VERIFY_COMMAND} [--blind=false] [--timeout=<分钟>] [--analyst1=<provider/model[:effort]>] <任务文本>；` +
+  `用法：/${VERIFY_COMMAND} [--blind=false] [--analyst1=<provider/model[:effort]>] <任务文本>；` +
   `/${VERIFY_COMMAND} help 查看完整用法。`;
 
 /** Full help for `/lyhx-multi_model_verify help`, including preset management. */
@@ -25,13 +25,11 @@ export const VERIFY_HELP = [
   "      按预设跑一次；任务文本原样同时发给两位分析员。",
   `  /${VERIFY_COMMAND} --blind=false <任务文本>`,
   "      公开评审：审核员知道报告来自哪一位分析员（默认盲评）。",
-  `  /${VERIFY_COMMAND} --timeout=6 <任务文本>`,
-  "      覆盖本次时间预算，单位分钟。",
   `  /${VERIFY_COMMAND} --analyst1=<provider/model[:effort]> --analyst2=<…> --reviewer=<…> <任务文本>`,
   "      覆盖本次路由，不改预设。",
   `  /${VERIFY_COMMAND} preset`,
   "      查看当前预设与预设文件路径。",
-  `  /${VERIFY_COMMAND} preset set analyst1=<…> analyst2=<…> reviewer=<…> timeout=<分钟> provider=<子 Agent 后端>`,
+  `  /${VERIFY_COMMAND} preset set analyst1=<…> analyst2=<…> reviewer=<…> provider=<子 Agent 后端>`,
   "      写入预设；路由写空值（如 analyst1=）表示清除该角色。",
   `  /${VERIFY_COMMAND} preset clear`,
   "      删除预设文件。",
@@ -39,6 +37,7 @@ export const VERIFY_HELP = [
   "      本说明。",
   "",
   "解析顺序：本次参数 → 预设 → 本会话当前模型；一次运行是三次模型调用。",
+  "运行没有时间上限：直到模型返回或你取消；取消会同时终止子 Agent。",
   "预设与设置页「多模型验证」、multi_model_verify 工具读写同一份文件。",
 ].join("\n");
 
@@ -47,8 +46,6 @@ const PRESET_FIELDS = {
   analyst1: "analyst1",
   analyst2: "analyst2",
   reviewer: "reviewer",
-  timeout: "timeoutMinutes",
-  timeoutminutes: "timeoutMinutes",
   provider: "subagentProvider",
   subagentprovider: "subagentProvider",
 };
@@ -230,13 +227,7 @@ function parsePresetCommand(rest) {
     const value = word.slice(eq + 1);
     const field = PRESET_FIELDS[key];
     if (field === undefined) {
-      return { kind: "error", message: `未知的预设字段：${key}；可用 analyst1、analyst2、reviewer、timeout、provider。` };
-    }
-    if (field === "timeoutMinutes") {
-      const minutes = Number(value);
-      if (!(Number.isFinite(minutes) && minutes > 0)) return { kind: "error", message: `timeout 必须是正数分钟：${value}` };
-      patch.timeoutMinutes = minutes;
-      continue;
+      return { kind: "error", message: `未知的预设字段：${key}；可用 analyst1、analyst2、reviewer、provider。` };
     }
     patch[field] = value.trim();
   }
@@ -269,12 +260,6 @@ function parseRunCommand(input) {
       value = next[1];
       rest = rest.slice(next[0].length);
     }
-    if (flag === "timeout") {
-      const minutes = Number(value);
-      if (!(Number.isFinite(minutes) && minutes > 0)) return { kind: "error", message: `--timeout 必须是正数分钟：${value}` };
-      overrides.timeoutMinutes = minutes;
-      continue;
-    }
     const role = RUN_ROUTE_FLAGS[flag];
     if (role === undefined) return { kind: "error", message: `未知的参数：--${flag}\n${VERIFY_USAGE}` };
     const route = parseRoute(value);
@@ -296,13 +281,11 @@ export function formatPresetView(preset, path) {
     const parsed = parseRoute(preset[field]);
     return parsed === undefined ? "(未设，运行时回退)" : formatRoute(parsed);
   };
-  const minutes = Number.isFinite(preset.timeoutMinutes) ? `${preset.timeoutMinutes} 分钟` : "(未设，默认 10 分钟)";
   return [
     `预设文件：${path}`,
     `分析员 1：${route("analyst1")}`,
     `分析员 2：${route("analyst2")}`,
     `审核员：${route("reviewer")}`,
-    `单次时间预算：${minutes}`,
     `子 Agent 后端：${typeof preset.subagentProvider === "string" && preset.subagentProvider.trim() ? preset.subagentProvider : "(未设，默认 spawn)"}`,
   ].join("\n");
 }

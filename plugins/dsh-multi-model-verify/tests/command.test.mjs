@@ -10,7 +10,7 @@ import {
   parseVerifyCommand,
 } from "../lib/core.js";
 
-test("命令名带 lyx- 前缀且帮助与用法自洽", () => {
+test("命令名带 lyhx- 前缀且帮助与用法自洽", () => {
   assert.equal(VERIFY_COMMAND, "lyhx-multi_model_verify");
   // 宿主注册表只接受这个形状（见 dsh-commands 的 COMMAND_NAME），名字带下划线也必须合得上
   assert.match(VERIFY_COMMAND, /^[a-z][a-z0-9_-]*$/u);
@@ -34,7 +34,7 @@ test("任务文本原样保留，含换行与内部空格", () => {
   assert.deepEqual(parseVerifyCommand(multiline), { kind: "run", task: multiline, overrides: {} });
 });
 
-test("盲评开关与时间预算的合法与非法写法", () => {
+test("盲评开关的合法与非法写法", () => {
   assert.deepEqual(parseVerifyCommand("--blind 任务"), { kind: "run", task: "任务", overrides: { blind: true } });
   assert.deepEqual(parseVerifyCommand("--blind=true 任务"), { kind: "run", task: "任务", overrides: { blind: true } });
   assert.deepEqual(parseVerifyCommand("--blind=false 任务"), { kind: "run", task: "任务", overrides: { blind: false } });
@@ -43,9 +43,9 @@ test("盲评开关与时间预算的合法与非法写法", () => {
   assert.deepEqual(parseVerifyCommand("--BLIND=false 任务"), { kind: "run", task: "任务", overrides: { blind: false } });
   assert.equal(parseVerifyCommand("--NOPE=1 任务").kind, "error");
 
-  assert.deepEqual(parseVerifyCommand("--timeout=6 任务"), { kind: "run", task: "任务", overrides: { timeoutMinutes: 6 } });
-  for (const bad of ["--timeout=0", "--timeout=-1", "--timeout=abc", "--timeout="]) {
-    assert.equal(parseVerifyCommand(`${bad} 任务`).kind, "error", `应当拒绝: ${bad}`);
+  // 时间预算这个配置已经移除：旧写法必须报错，不能被当成合法参数静默接受
+  for (const gone of ["--timeout=6", "--timeout=0", "--timeout=abc"]) {
+    assert.equal(parseVerifyCommand(`${gone} 任务`).kind, "error", `已移除的参数应当报错: ${gone}`);
   }
 });
 
@@ -81,12 +81,14 @@ test("preset 的三个子命令与错误分支", () => {
   assert.deepEqual(parseVerifyCommand("preset"), { kind: "preset" });
   assert.deepEqual(parseVerifyCommand("preset clear"), { kind: "preset-clear" });
 
-  assert.deepEqual(parseVerifyCommand("preset set analyst1=p/a:high analyst2=p/b reviewer= timeout=6 provider=spawn"), {
+  assert.deepEqual(parseVerifyCommand("preset set analyst1=p/a:high analyst2=p/b reviewer= provider=spawn"), {
     kind: "preset-set",
-    patch: { analyst1: "p/a:high", analyst2: "p/b", reviewer: "", timeoutMinutes: 6, subagentProvider: "spawn" },
+    patch: { analyst1: "p/a:high", analyst2: "p/b", reviewer: "", subagentProvider: "spawn" },
   });
   // 字段别名与大小写
-  assert.deepEqual(parseVerifyCommand("preset set TIMEOUT=3"), { kind: "preset-set", patch: { timeoutMinutes: 3 } });
+  assert.deepEqual(parseVerifyCommand("preset set PROVIDER=spawn"), { kind: "preset-set", patch: { subagentProvider: "spawn" } });
+  // 已移除的预算字段必须被拒绝，而不是静默写进预设
+  assert.equal(parseVerifyCommand("preset set timeout=3").kind, "error");
 
   for (const bad of [
     "preset set",
@@ -105,7 +107,6 @@ test("formatPresetView 对空预设给出回退说明，对已存预设给出路
   const empty = formatPresetView({}, "/tmp/preset.json");
   assert.ok(empty.includes("/tmp/preset.json"));
   assert.ok(empty.includes("(未设，运行时回退)"));
-  assert.ok(empty.includes("默认 10 分钟"));
   assert.ok(empty.includes("默认 spawn"));
 
   const filled = formatPresetView(
@@ -115,8 +116,10 @@ test("formatPresetView 对空预设给出回退说明，对已存预设给出路
   assert.ok(filled.includes("p/a:high"));
   assert.ok(filled.includes("p/b"));
   assert.ok(filled.includes("p/r"));
-  assert.ok(filled.includes("6 分钟"));
   assert.ok(!filled.includes("运行时回退"));
+  // 旧文件里残留的 timeoutMinutes 不再出现在视图里
+  assert.ok(!filled.includes("分钟"));
+  assert.ok(!filled.includes("预算"));
 });
 
 test("formatVerification 渲染裁决、揭晓与警告，并兜住缺失字段", () => {
