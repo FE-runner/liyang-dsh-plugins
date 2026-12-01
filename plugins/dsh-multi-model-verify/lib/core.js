@@ -13,7 +13,7 @@ export const VERIFY_COMMAND = "lyhx-multi_model_verify";
 
 /** One-line usage, shown with every grammar error. */
 export const VERIFY_USAGE =
-  `用法：/${VERIFY_COMMAND} [--blind=false] [--analyst1=<provider/model[:effort]>] <任务文本>；` +
+  `用法：/${VERIFY_COMMAND} [--blind=false] [--fresh] [--analyst1=<provider/model[:effort]>] <任务文本>；` +
   `/${VERIFY_COMMAND} help 查看完整用法。`;
 
 /** Full help for `/lyhx-multi_model_verify help`, including preset management. */
@@ -25,6 +25,8 @@ export const VERIFY_HELP = [
   "      按预设跑一次；任务文本原样同时发给两位分析员。",
   `  /${VERIFY_COMMAND} --blind=false <任务文本>`,
   "      公开评审：审核员知道报告来自哪一位分析员（默认盲评）。",
+  `  /${VERIFY_COMMAND} --fresh <任务文本>`,
+  "      忽略已有成果，强制三个模型全部重新调用。",
   `  /${VERIFY_COMMAND} --analyst1=<provider/model[:effort]> --analyst2=<…> --reviewer=<…> <任务文本>`,
   "      覆盖本次路由，不改预设。",
   `  /${VERIFY_COMMAND} preset`,
@@ -38,8 +40,28 @@ export const VERIFY_HELP = [
   "",
   "解析顺序：本次参数 → 预设 → 本会话当前模型；一次运行是三次模型调用。",
   "运行没有时间上限：直到模型返回或你取消；取消会同时终止子 Agent。",
+  "任务文本、三个角色的路由与盲评开关都相同时，不会重复起子 Agent：正在跑的会直接接入，已完成的成果在 15 分钟内复用；要重新调用模型就加 --fresh。",
   "预设与设置页「多模型验证」、multi_model_verify 工具读写同一份文件。",
 ].join("\n");
+
+/**
+ * Identity of one verification. A second request with the same identity does not
+ * start child agents again: an in-flight run is joined, a finished one is reused
+ * until its artifacts expire. Route and blind mode are part of the identity, so
+ * changing either one starts fresh work.
+ * @param {{ provider?: string, task: string, routes: Record<string, object>, blind?: boolean }} input
+ * @returns {string} a stable comparison key.
+ */
+export function verificationKey({ provider, task, routes, blind }) {
+  return JSON.stringify([
+    provider ?? "",
+    typeof task === "string" ? task : String(task ?? ""),
+    formatRoute(routes?.analyst1),
+    formatRoute(routes?.analyst2),
+    formatRoute(routes?.reviewer),
+    blind === false ? "public" : "blind",
+  ]);
+}
 
 /** Field aliases accepted by `preset set`; keys are matched lower-case. */
 const PRESET_FIELDS = {
@@ -245,6 +267,14 @@ function parseRunCommand(input) {
     const flag = match[1].toLowerCase();
     let value = match[2];
     rest = rest.slice(match[0].length);
+    if (flag === "fresh") {
+      if (value !== undefined && value !== "" && value !== "true" && value !== "false") {
+        return { kind: "error", message: `--fresh 只接受空值、true 或 false：${value}` };
+      }
+      if (value === undefined || value === "" || value === "true") overrides.fresh = true;
+      else overrides.fresh = false;
+      continue;
+    }
     if (flag === "blind") {
       if (value === undefined || value === "" || value === "true") overrides.blind = true;
       else if (value === "false") overrides.blind = false;

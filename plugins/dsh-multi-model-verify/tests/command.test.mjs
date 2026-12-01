@@ -8,6 +8,7 @@ import {
   formatPresetView,
   formatVerification,
   parseVerifyCommand,
+  verificationKey,
 } from "../lib/core.js";
 
 test("命令名带 lyhx- 前缀且帮助与用法自洽", () => {
@@ -120,6 +121,37 @@ test("formatPresetView 对空预设给出回退说明，对已存预设给出路
   // 旧文件里残留的 timeoutMinutes 不再出现在视图里
   assert.ok(!filled.includes("分钟"));
   assert.ok(!filled.includes("预算"));
+});
+
+test("--fresh 是布尔开关，非布尔值报错", () => {
+  assert.deepEqual(parseVerifyCommand("--fresh 任务"), { kind: "run", task: "任务", overrides: { fresh: true } });
+  assert.deepEqual(parseVerifyCommand("--fresh=false 任务"), { kind: "run", task: "任务", overrides: { fresh: false } });
+  assert.deepEqual(parseVerifyCommand("--FRESH 任务"), { kind: "run", task: "任务", overrides: { fresh: true } });
+  assert.equal(parseVerifyCommand("--fresh=maybe 任务").kind, "error");
+  // 与盲评开关可以同时出现
+  assert.deepEqual(parseVerifyCommand("--blind=false --fresh 任务"), {
+    kind: "run",
+    task: "任务",
+    overrides: { blind: false, fresh: true },
+  });
+});
+
+test("verificationKey 只对完全相同的任务、路由与盲评模式相等", () => {
+  const routes = { analyst1: { provider: "p", model: "a" }, analyst2: { provider: "p", model: "b" }, reviewer: { provider: "p", model: "r" } };
+  const base = verificationKey({ provider: "spawn", task: "复核稿件", routes, blind: true });
+
+  assert.equal(verificationKey({ provider: "spawn", task: "复核稿件", routes, blind: true }), base);
+  // 任务文本、路由、思考强度、盲评模式、子 Agent 后端，任一处不同都不复用
+  assert.notEqual(verificationKey({ provider: "spawn", task: "复核稿件 ", routes, blind: true }), base);
+  assert.notEqual(verificationKey({ provider: "spawn", task: "复核稿件", routes, blind: false }), base);
+  assert.notEqual(verificationKey({ provider: "spawn", task: "复核稿件", routes: { ...routes, analyst2: { provider: "p", model: "c" } }, blind: true }), base);
+  assert.notEqual(verificationKey({ provider: "other", task: "复核稿件", routes, blind: true }), base);
+  assert.notEqual(
+    verificationKey({ provider: "spawn", task: "复核稿件", routes: { ...routes, reviewer: { provider: "p", model: "r", reasoningEffort: "high" } }, blind: true }),
+    base,
+  );
+  // 换行与空白属于任务本身，不做归一化
+  assert.notEqual(verificationKey({ provider: "spawn", task: "复核\n稿件", routes, blind: true }), base);
 });
 
 test("formatVerification 渲染裁决、揭晓与警告，并兜住缺失字段", () => {

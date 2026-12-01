@@ -16,6 +16,7 @@ import {
   sameModel,
   sameRoute,
   textOf,
+  verificationKey,
 } from "./lib/core.js";
 import { ApiError, createSettingsApi } from "./lib/api.js";
 import { clearPreset, loadPreset, presetPath, savePreset } from "./lib/preset.js";
@@ -183,6 +184,63 @@ async function resolveRoutes(agent, rootCtx, preset, args) {
  *   outerSignal?: AbortSignal }} input
  * @returns {Promise<{ error: string } | Record<string, unknown>>} the result object.
  */
+/** How long finished artifacts stay reusable by an identical later request. */
+const REUSE_TTL_MS = 15 * 60_000;
+/** Cap on remembered verifications, oldest evicted first. */
+const REUSE_MAX_ENTRIES = 20;
+
+/** Identity -> finished artifacts: analyst reports, and the arbitration once it exists. */
+const reuseCache = new Map();
+/** Identity -> the run still in flight, so a duplicate request joins it. */
+const inflightRuns = new Map();
+
+/** Fresh cache entry, or `undefined` once it is older than the reuse window. */
+function cacheEntry(key) {
+  const entry = reuseCache.get(key);
+  if (entry === undefined) return undefined;
+  if (Date.now() - entry.at > REUSE_TTL_MS) {
+    reuseCache.delete(key);
+    return undefined;
+  }
+  return entry;
+}
+
+/** Remember artifacts, dropping the least recently finished entries past the cap. */
+function cacheStore(key, artifacts) {
+  reuseCache.set(key, { ...artifacts, at: Date.now() });
+  while (reuseCache.size > REUSE_MAX_ENTRIES) {
+    let oldestKey;
+    let oldestAt = Infinity;
+    for (const [candidate, entry] of reuseCache) {
+      if (entry.at < oldestAt) {
+        oldestAt = entry.at;
+        oldestKey = candidate;
+      }
+    }
+    if (oldestKey === undefined) break;
+    reuseCache.delete(oldestKey);
+  }
+}
+
+/** Age of reused artifacts, in whole minutes, never below one. */
+function ageMinutes(entry) {
+  return Math.max(1, Math.round((Date.now() - entry.at) / 60_000));
+}
+
+/**
+ * Run one full verification: two analysts in parallel, then the reviewer over
+ * their anonymous reports. Shared by the tool and the `/lyhx-multi_model_verify`
+ * command so both entries resolve routes and report failures the same way.
+ *
+ * A run has no time budget: it lasts until the models finish or the caller
+ * cancels. A request with the same identity never pays twice — an in-flight run
+ * is joined and finished artifacts are reused for a short window — unless the
+ * caller passes `fresh`.
+ * @param {{ subagents: object, agent: object, rootCtx: object,
+ *   args: { task: string, blind?: boolean, fresh?: boolean } & Record<string, unknown>,
+ *   outerSignal?: AbortSignal }} input
+ * @returns {Promise<{ error: string } | Record<string, unknown>>} the result object.
+ */
 async function runVerification({ subagents, agent, rootCtx, args, outerSignal }) {
   let preset;
   try {
@@ -190,30 +248,60 @@ async function runVerification({ subagents, agent, rootCtx, args, outerSignal })
   } catch (error) {
     return { error: error.message };
   }
+  const resolved = await resolveRoutes(agent, rootCtx, preset, args);
+  if (resolved.error !== undefined) return { error: resolved.error };
+  const { routes, warnings } = resolved;
+
+  const providerName = typeof preset.subagentProvider === "string" && preset.subagentProvider ? preset.subagentProvider : DEFAULT_PROVIDER;
+  const provider = subagents.getProvider?.(providerName);
+  if (provider === undefined) return { error: `子 Agent 后端 ${providerName} 未注册，无法启动分析。` };
+  if (!provider.capabilities?.agentOptions) return { error: `子 Agent 后端 ${providerName} 不支持指定模型，无法执行多模型验证。` };
+
+  const blind = args.blind ?? true;
+  const key = verificationKey({ provider: providerName, task: args.task, routes, blind });
+
+  const pending = inflightRuns.get(key);
+  if (pending !== undefined) {
+    const joined = await pending;
+    if (joined.error !== undefined) return joined;
+    return { ...joined, warnings: [...joined.warnings, "本次接入的是正在运行的同一验证，没有新起子 Agent。"] };
+  }
+
+  const cached = args.fresh === true ? undefined : cacheEntry(key);
+  const run = executeVerification({ subagents, providerName, agent, routes, warnings, task: args.task, blind, key, cached, signal: outerSignal });
+  inflightRuns.set(key, run);
   try {
-    const resolved = await resolveRoutes(agent, rootCtx, preset, args);
-    if (resolved.error !== undefined) return { error: resolved.error };
-    const { routes, warnings } = resolved;
+    return await run;
+  } finally {
+    if (inflightRuns.get(key) === run) inflightRuns.delete(key);
+  }
+}
 
-    const providerName = typeof preset.subagentProvider === "string" && preset.subagentProvider ? preset.subagentProvider : DEFAULT_PROVIDER;
-    const provider = subagents.getProvider?.(providerName);
-    if (provider === undefined) return { error: `子 Agent 后端 ${providerName} 未注册，无法启动分析。` };
-    if (!provider.capabilities?.agentOptions) return { error: `子 Agent 后端 ${providerName} 不支持指定模型，无法执行多模型验证。` };
-
-    const analystPrompt = buildAnalystPrompt(args.task);
-    const blind = args.blind ?? true;
+/**
+ * Do the actual work for one identity, reusing whatever the cache already holds
+ * and storing partial progress so a failed reviewer does not cost the analysts too.
+ */
+async function executeVerification({ subagents, providerName, agent, routes, warnings, task, blind, key, cached, signal }) {
+  const notes = [];
+  try {
     const mapping = blind ? blindMapping() : { X: "analyst1", Y: "analyst2" };
-    const settled = await Promise.allSettled([
-      runChild(subagents, providerName, agent, routes.analyst1, analystPrompt, { label: "analyst-1", signal: outerSignal }),
-      runChild(subagents, providerName, agent, routes.analyst2, analystPrompt, { label: "analyst-2", signal: outerSignal }),
-    ]);
-
+    const analystPrompt = buildAnalystPrompt(task);
     const reports = {};
-    for (const [index, role] of ["analyst1", "analyst2"].entries()) {
+
+    const missing = ["analyst1", "analyst2"].filter((role) => cached?.reports?.[role] === undefined);
+    const settled = await Promise.allSettled(
+      missing.map((role) =>
+        runChild(subagents, providerName, agent, routes[role], analystPrompt, {
+          label: role === "analyst1" ? "analyst-1" : "analyst-2",
+          signal,
+        }),
+      ),
+    );
+    for (const [index, role] of missing.entries()) {
       const outcome = settled[index];
       // A cancelled call is not a role failure: report the cancellation itself.
-      if (outerSignal?.aborted) return { error: explain(undefined, outerSignal) };
-      if (outcome.status === "rejected") return { error: `${ROLE_LABEL[role]}执行失败：${explain(outcome.reason, outerSignal)}` };
+      if (signal?.aborted) return { error: explain(undefined, signal) };
+      if (outcome.status === "rejected") return { error: `${ROLE_LABEL[role]}执行失败：${explain(outcome.reason, signal)}` };
       if (outcome.value.stopReason !== "completed") {
         const detail = outcome.value.diagnostic === undefined ? "" : `：${outcome.value.diagnostic}`;
         return { error: `${ROLE_LABEL[role]}未正常完成（${outcome.value.stopReason}）${detail}` };
@@ -221,18 +309,38 @@ async function runVerification({ subagents, agent, rootCtx, args, outerSignal })
       if (!outcome.value.text) return { error: `${ROLE_LABEL[role]}没有返回任何文本结论` };
       reports[role] = outcome.value.text;
     }
+    for (const role of ["analyst1", "analyst2"]) {
+      if (reports[role] === undefined && cached?.reports?.[role] !== undefined) reports[role] = cached.reports[role];
+    }
+    if (missing.length < 2) notes.push(`复用了 ${ageMinutes(cached)} 分钟前完成的分析结果，未重新调用对应模型。`);
 
-    const verdict = await runChild(
-      subagents,
-      providerName,
-      agent,
-      routes.reviewer,
-      buildReviewerPrompt(args.task, { X: reports[mapping.X], Y: reports[mapping.Y] }),
-      { label: "reviewer", signal: outerSignal },
-    );
-    if (verdict.stopReason !== "completed" || !verdict.text) {
-      const detail = verdict.diagnostic === undefined ? "" : `：${verdict.diagnostic}`;
-      return { error: `审核员未产出裁决（${verdict.stopReason}）${detail}` };
+    // Store before the reviewer runs: a reviewer failure must not throw the analysts away.
+    cacheStore(key, { reports, arbitration: cached?.arbitration });
+
+    let arbitration;
+    if (cached?.arbitration !== undefined) {
+      arbitration = cached.arbitration;
+      notes.push(`复用了 ${ageMinutes(cached)} 分钟前完成的裁决，未重新调用审核员。`);
+    } else {
+      let verdict;
+      try {
+        verdict = await runChild(
+          subagents,
+          providerName,
+          agent,
+          routes.reviewer,
+          buildReviewerPrompt(task, { X: reports[mapping.X], Y: reports[mapping.Y] }),
+          { label: "reviewer", signal },
+        );
+      } catch (error) {
+        return { error: `审核员执行失败：${explain(error, signal)}；两位分析员的结果已保留，重发同一任务会复用它们` };
+      }
+      if (verdict.stopReason !== "completed" || !verdict.text) {
+        const detail = verdict.diagnostic === undefined ? "" : `：${verdict.diagnostic}`;
+        return { error: `审核员未产出裁决（${verdict.stopReason}）${detail}；两位分析员的结果已保留，重发同一任务会复用它们` };
+      }
+      arbitration = verdict.text;
+      cacheStore(key, { reports, arbitration });
     }
 
     const used = {};
@@ -242,14 +350,13 @@ async function runVerification({ subagents, agent, rootCtx, args, outerSignal })
       reveal: mapping,
       routes: used,
       reports: { X: reports[mapping.X], Y: reports[mapping.Y] },
-      arbitration: verdict.text,
-      warnings,
+      arbitration,
+      warnings: notes.length ? [...warnings, ...notes] : warnings,
     };
   } catch (error) {
-    return { error: explain(error, outerSignal) };
+    return { error: explain(error, signal) };
   }
 }
-
 export function apply(ctx) {
   ctx.inject(["subagents"], (sub) => {
     const subagents = sub.subagents;
@@ -277,6 +384,10 @@ export function apply(ctx) {
               blind: {
                 type: "boolean",
                 description: "Defaults to true: the reviewer sees anonymous labels and the mapping is returned with the result. Set false only when the reviewer must know which model wrote which report.",
+              },
+              fresh: {
+                type: "boolean",
+                description: "Ignore results reused from an identical earlier request and call all three models again. Use it when the task refers to material that changed since the previous run.",
               },
             },
             output: { schema: { type: "json" }, render: (_args, value) => render(value) },
