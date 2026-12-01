@@ -29,6 +29,12 @@
 - `.DS_Store`、`node_modules/`、`*.tmp`、日志与 `.env*` 已忽略；不要用 `git add -f` 绕过。
 - 提交前检查 `git status`，确认没有系统文件或临时产物混进来。
 
+## 发布
+
+- 发版流程：改 `plugins/<name>/package.json` 的版本 → 提交 → 打 tag `<name>-v<version>` 推到 `origin`，由 `.github/workflows/publish-plugin.yml` 用 OIDC Trusted Publishing 发布。已发布版本不可变，任何改动都要升版本。
+- 新插件**首次发布必须手动**：npm 不支持给尚不存在的包配置 Trusted Publisher，手发一次后再用 `npm trust github <pkg> --file publish-plugin.yml --repo FE-runner/liyang-dsh-plugins --allow-publish` 挂上信任关系。
+- 发布验收看 registry 的 `dist-tags.latest` 与 tarball 可下载，而不是 `npm publish` 的回显；新包元数据可能短暂 404，需要轮询。
+
 ## 文档
 
 - 仓库根 `README.md` 面向使用者，只做入口；插件细节写在插件自己的 `README.md` 与 `docs/DETAIL.md`。

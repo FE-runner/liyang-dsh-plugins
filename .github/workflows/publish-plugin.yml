@@ -1,0 +1,108 @@
+# Publish one plugin to npm via OIDC trusted publishing (no long-lived token).
+#
+# Trigger: push a tag shaped <plugin>-v<version>, or run the workflow manually.
+#   git tag dsh-multi-model-verify-v0.1.1 && git push origin dsh-multi-model-verify-v0.1.1
+#
+# Prerequisites, both enforced by npm at publish time:
+#   1. A trusted publisher is configured for the package (npm trust github ...),
+#      naming this repository and this workflow file.
+#   2. The package already exists on the registry: npm cannot attach a trusted
+#      publisher to a name that has never been published, so a brand-new plugin
+#      needs one manual seed publish before this workflow can take over.
+name: publish-plugin
+
+on:
+  push:
+    tags: ['*-v*']
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Directory name under plugins/
+        required: true
+      version:
+        description: Must equal the version in that plugin's package.json
+        required: true
+
+permissions:
+  contents: read
+  id-token: write # the OIDC identity npm trades for a short-lived publish credential
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve plugin and version
+        id: target
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "plugin=${{ inputs.plugin }}" >> "$GITHUB_OUTPUT"
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            # Tag is <plugin>-v<version>; the plugin name itself may contain "-v",
+            # so split on the last "-v".
+            tag="${GITHUB_REF_NAME}"
+            echo "plugin=${tag%-v*}" >> "$GITHUB_OUTPUT"
+            echo "version=${tag##*-v}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      # Runners ship npm 10.x; trusted publishing needs 11.5.1 or newer.
+      - name: Upgrade npm for trusted publishing
+        run: npm install -g npm@11
+
+      - name: Check tag matches manifest
+        run: |
+          dir="plugins/${{ steps.target.outputs.plugin }}"
+          test -f "$dir/package.json" || { echo "没有这个插件目录: $dir"; exit 1; }
+          actual=$(node -p "require('./$dir/package.json').version")
+          test "$actual" = "${{ steps.target.outputs.version }}" || {
+            echo "tag 版本 ${{ steps.target.outputs.version }} 与 package.json 的 $actual 不一致"; exit 1; }
+
+      - name: Test
+        working-directory: plugins/${{ steps.target.outputs.plugin }}
+        run: npm test
+
+      - name: Skip when the version already exists
+        id: guard
+        run: |
+          name=$(node -p "require('./plugins/${{ steps.target.outputs.plugin }}/package.json').name")
+          if npm view "$name@${{ steps.target.outputs.version }}" version >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "$name@${{ steps.target.outputs.version }} 已发布，跳过"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish with provenance
+        if: steps.guard.outputs.skip != 'true'
+        run: npm publish "./plugins/${{ steps.target.outputs.plugin }}" --access public --provenance
+
+      - name: Verify registry artifact
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          name=$(node -p "require('./plugins/${{ steps.target.outputs.plugin }}/package.json').name")
+          want="${{ steps.target.outputs.version }}"
+          # A fresh name can answer 404 for minutes while metadata is built,
+          # so poll instead of trusting the publish output.
+          for attempt in $(seq 1 12); do
+            latest=$(npm view "$name" dist-tags.latest 2>/dev/null || true)
+            if [ "$latest" = "$want" ]; then
+              echo "registry latest = $latest ✅"
+              npm view "$name@$want" dist.tarball
+              exit 0
+            fi
+            echo "attempt $attempt: latest='$latest', want='$want'"
+            sleep 15
+          done
+          echo "registry 上 latest 始终不是 $want，发布未生效"; exit 1
