@@ -1,8 +1,10 @@
 # Bundle patch for dsh-multi-model-verify.
 #
 # The row mounts the Host half: the multi_model_verify and
-# multi_model_verify_preset tools. Preset routes live in this row's `config`,
-# so they survive upgrades and appear in the plugin settings form.
+# multi_model_verify_preset tools. Routes and the time budget are not read from
+# this row's `config`: they are saved by the multi_model_verify_preset tool into
+# $DSH_HOME/dsh-multi-model-verify/preset.json, so every session reuses the same
+# preset and it survives plugin upgrades.
 - insert:
     - id: dsh-multi-model-verify
       name: '@lyhx/dsh-multi-model-verify'
