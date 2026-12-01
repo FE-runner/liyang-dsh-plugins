@@ -2,6 +2,60 @@
 
 const EFFORT_PATTERN = /^[a-z][a-z0-9_-]*$/;
 
+/** The three routes every verification resolves, in display order. */
+export const ROLES = ["analyst1", "analyst2", "reviewer"];
+
+/** Chinese role labels shared by the tool render, the command output, and error text. */
+export const ROLE_LABEL = { analyst1: "分析员 1", analyst2: "分析员 2", reviewer: "审核员" };
+
+/** The slash command name the plugin registers; kept here so text and registration share one name. */
+export const VERIFY_COMMAND = "lyhx-multi_model_verify";
+
+/** One-line usage, shown with every grammar error. */
+export const VERIFY_USAGE =
+  `用法：/${VERIFY_COMMAND} [--blind=false] [--timeout=<分钟>] [--analyst1=<provider/model[:effort]>] <任务文本>；` +
+  `/${VERIFY_COMMAND} help 查看完整用法。`;
+
+/** Full help for `/lyhx-multi_model_verify help`, including preset management. */
+export const VERIFY_HELP = [
+  `/${VERIFY_COMMAND} — 两个模型并排分析同一任务，第三个模型匿名盲评裁决`,
+  "",
+  "用法：",
+  `  /${VERIFY_COMMAND} <任务文本>`,
+  "      按预设跑一次；任务文本原样同时发给两位分析员。",
+  `  /${VERIFY_COMMAND} --blind=false <任务文本>`,
+  "      公开评审：审核员知道报告来自哪一位分析员（默认盲评）。",
+  `  /${VERIFY_COMMAND} --timeout=6 <任务文本>`,
+  "      覆盖本次时间预算，单位分钟。",
+  `  /${VERIFY_COMMAND} --analyst1=<provider/model[:effort]> --analyst2=<…> --reviewer=<…> <任务文本>`,
+  "      覆盖本次路由，不改预设。",
+  `  /${VERIFY_COMMAND} preset`,
+  "      查看当前预设与预设文件路径。",
+  `  /${VERIFY_COMMAND} preset set analyst1=<…> analyst2=<…> reviewer=<…> timeout=<分钟> provider=<子 Agent 后端>`,
+  "      写入预设；路由写空值（如 analyst1=）表示清除该角色。",
+  `  /${VERIFY_COMMAND} preset clear`,
+  "      删除预设文件。",
+  `  /${VERIFY_COMMAND} help`,
+  "      本说明。",
+  "",
+  "解析顺序：本次参数 → 预设 → 本会话当前模型；一次运行是三次模型调用。",
+  "预设与设置页「多模型验证」、multi_model_verify 工具读写同一份文件。",
+].join("\n");
+
+/** Field aliases accepted by `preset set`; keys are matched lower-case. */
+const PRESET_FIELDS = {
+  analyst1: "analyst1",
+  analyst2: "analyst2",
+  reviewer: "reviewer",
+  timeout: "timeoutMinutes",
+  timeoutminutes: "timeoutMinutes",
+  provider: "subagentProvider",
+  subagentprovider: "subagentProvider",
+};
+
+/** Run flags that override one role's route for this invocation only. */
+const RUN_ROUTE_FLAGS = { analyst1: "analyst1", analyst2: "analyst2", reviewer: "reviewer" };
+
 /**
  * Parse a route string written as `provider/model` or `provider/model:effort`.
  * @param {unknown} text raw route text from configuration or tool arguments.
@@ -133,4 +187,145 @@ export function textOf(blocks) {
     .map((block) => block.text)
     .join("\n")
     .trim();
+}
+
+/**
+ * Parse the text typed after `/lyhx-multi_model_verify` into one action. The grammar is small and
+ * fully owned here: `help`, `preset…`, or optional leading flags followed by the
+ * task. Everything after the first non-flag token is task text, taken verbatim, so
+ * both analysts receive exactly what the human wrote.
+ * @param {unknown} rawInput text following the command name, including separator whitespace.
+ * @returns {{ kind: 'help' }
+ *   | { kind: 'preset' }
+ *   | { kind: 'preset-set', patch: Record<string, unknown> }
+ *   | { kind: 'preset-clear' }
+ *   | { kind: 'run', task: string, overrides: Record<string, unknown> }
+ *   | { kind: 'error', message: string }}
+ */
+export function parseVerifyCommand(rawInput) {
+  const input = typeof rawInput === "string" ? rawInput.trim() : "";
+  if (!input) return { kind: "help" };
+  const head = input.split(/\s+/)[0].toLowerCase();
+  if (head === "help" || head === "?" || head === "-h" || head === "--help") return { kind: "help" };
+  if (head === "preset") return parsePresetCommand(input.slice(head.length).trim());
+  return parseRunCommand(input);
+}
+
+/** Parse `/lyhx-multi_model_verify preset …`. */
+function parsePresetCommand(rest) {
+  if (!rest) return { kind: "preset" };
+  const [sub, ...words] = rest.split(/\s+/);
+  const control = sub.toLowerCase();
+  if (control === "clear") {
+    if (words.length) return { kind: "error", message: "preset clear 不接受任何参数。\n" + VERIFY_USAGE };
+    return { kind: "preset-clear" };
+  }
+  if (control !== "set") return { kind: "error", message: `未知的 preset 子命令：${sub}\n${VERIFY_USAGE}` };
+  if (!words.length) return { kind: "error", message: "preset set 需要至少一个 key=value。\n" + VERIFY_USAGE };
+  const patch = {};
+  for (const word of words) {
+    const eq = word.indexOf("=");
+    if (eq <= 0) return { kind: "error", message: `preset set 的参数必须是 key=value：${word}` };
+    const key = word.slice(0, eq).toLowerCase();
+    const value = word.slice(eq + 1);
+    const field = PRESET_FIELDS[key];
+    if (field === undefined) {
+      return { kind: "error", message: `未知的预设字段：${key}；可用 analyst1、analyst2、reviewer、timeout、provider。` };
+    }
+    if (field === "timeoutMinutes") {
+      const minutes = Number(value);
+      if (!(Number.isFinite(minutes) && minutes > 0)) return { kind: "error", message: `timeout 必须是正数分钟：${value}` };
+      patch.timeoutMinutes = minutes;
+      continue;
+    }
+    patch[field] = value.trim();
+  }
+  return { kind: "preset-set", patch };
+}
+
+/** Parse `/lyhx-multi_model_verify [--flag=value …] <task …>`. */
+function parseRunCommand(input) {
+  let rest = input;
+  const overrides = {};
+  for (;;) {
+    // Flag names are case-insensitive; a leading `--…` never silently becomes task text.
+    const match = /^--([A-Za-z0-9_-]+)(?:=(\S*))?\s*/.exec(rest);
+    if (match === null) break;
+    const flag = match[1].toLowerCase();
+    let value = match[2];
+    rest = rest.slice(match[0].length);
+    if (flag === "blind") {
+      if (value === undefined || value === "" || value === "true") overrides.blind = true;
+      else if (value === "false") overrides.blind = false;
+      else return { kind: "error", message: `--blind 只接受 true 或 false：${value}` };
+      continue;
+    }
+    if (value === undefined || value === "") {
+      // Accept `--flag value` as well as `--flag=value`; a following flag is not a value.
+      const next = /^(\S+)\s*/.exec(rest);
+      if (next === null || next[1].startsWith("--")) {
+        return { kind: "error", message: `--${flag} 需要一个值，写成 --${flag}=<值>。\n${VERIFY_USAGE}` };
+      }
+      value = next[1];
+      rest = rest.slice(next[0].length);
+    }
+    if (flag === "timeout") {
+      const minutes = Number(value);
+      if (!(Number.isFinite(minutes) && minutes > 0)) return { kind: "error", message: `--timeout 必须是正数分钟：${value}` };
+      overrides.timeoutMinutes = minutes;
+      continue;
+    }
+    const role = RUN_ROUTE_FLAGS[flag];
+    if (role === undefined) return { kind: "error", message: `未知的参数：--${flag}\n${VERIFY_USAGE}` };
+    const route = parseRoute(value);
+    if (route === undefined) return { kind: "error", message: `--${flag} 不是合法的 provider/model[:effort]：${value}` };
+    overrides[role] = formatRoute(route);
+  }
+  const task = rest.trim();
+  if (!task) return { kind: "error", message: `缺少任务文本。${VERIFY_USAGE}` };
+  return { kind: "run", task, overrides };
+}
+
+/**
+ * Render the saved preset for `/lyhx-multi_model_verify preset`, naming every field the run resolves.
+ * @param {Record<string, unknown>} preset the stored preset (may be empty).
+ * @param {string} path the file the preset is stored in.
+ */
+export function formatPresetView(preset, path) {
+  const route = (field) => {
+    const parsed = parseRoute(preset[field]);
+    return parsed === undefined ? "(未设，运行时回退)" : formatRoute(parsed);
+  };
+  const minutes = Number.isFinite(preset.timeoutMinutes) ? `${preset.timeoutMinutes} 分钟` : "(未设，默认 10 分钟)";
+  return [
+    `预设文件：${path}`,
+    `分析员 1：${route("analyst1")}`,
+    `分析员 2：${route("analyst2")}`,
+    `审核员：${route("reviewer")}`,
+    `单次时间预算：${minutes}`,
+    `子 Agent 后端：${typeof preset.subagentProvider === "string" && preset.subagentProvider.trim() ? preset.subagentProvider : "(未设，默认 spawn)"}`,
+  ].join("\n");
+}
+
+/**
+ * Render one verification result as the markdown block shared by the tool and the
+ * command, so both entries present identical output.
+ * @param {{ error?: string, blind?: boolean, routes?: Record<string, string>, arbitration?: string,
+ *   reveal?: { X: keyof typeof ROLE_LABEL, Y: keyof typeof ROLE_LABEL }, warnings?: string[] }} result
+ *   the tool result object.
+ */
+export function formatVerification(result) {
+  if (!result || result.error !== undefined) return `多模型验证未执行：${result?.error ?? ""}`;
+  const lines = [`### 多模型验证（${result.blind ? "盲评" : "公开"}）`, "", "| 角色 | 路由 |", "| --- | --- |"];
+  for (const role of ROLES) lines.push(`| ${ROLE_LABEL[role]} | ${result.routes?.[role] ?? ""} |`);
+  lines.push("", "#### 审核裁决", result.arbitration || "(无输出)");
+  if (result.reveal !== undefined) {
+    lines.push("", `报告 X 来自${ROLE_LABEL[result.reveal.X]}，报告 Y 来自${ROLE_LABEL[result.reveal.Y]}。`);
+  }
+  const warnings = result.warnings ?? [];
+  if (warnings.length) {
+    lines.push("", "#### 警告");
+    for (const warning of warnings) lines.push(`- ${warning}`);
+  }
+  return lines.join("\n");
 }

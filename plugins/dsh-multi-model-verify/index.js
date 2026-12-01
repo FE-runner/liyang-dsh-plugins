@@ -1,11 +1,18 @@
 import { defineTool } from "@deepseek-ai/dsh-tools";
 
 import {
+  ROLES,
+  ROLE_LABEL,
+  VERIFY_COMMAND,
+  VERIFY_HELP,
   blindMapping,
   buildAnalystPrompt,
   buildReviewerPrompt,
+  formatPresetView,
   formatRoute,
+  formatVerification,
   parseRoute,
+  parseVerifyCommand,
   sameModel,
   sameRoute,
   textOf,
@@ -20,8 +27,6 @@ const DEFAULT_TIMEOUT_MINUTES = 10;
 const DEFAULT_PROVIDER = "spawn";
 /** Route prefix of the settings page's own JSON API. */
 const ROUTE = "/dsh-multi-model-verify/api";
-const ROLES = ["analyst1", "analyst2", "reviewer"];
-const ROLE_LABEL = { analyst1: "分析员 1", analyst2: "分析员 2", reviewer: "审核员" };
 
 function routeOf(value) {
   if (!value || typeof value.provider !== "string" || typeof value.model !== "string") return undefined;
@@ -146,19 +151,9 @@ async function listModelRoutes(ctx) {
   return routes;
 }
 
+/** Present one result in the tool card; the text itself is shared with `/lyhx-multi_model_verify`. */
 function render(result) {
-  if (result.error !== undefined) return [{ type: "text", text: `多模型验证未执行：${result.error}` }];
-  const lines = [`### 多模型验证（${result.blind ? "盲评" : "公开"}）`, "", "| 角色 | 路由 |", "| --- | --- |"];
-  for (const role of ROLES) lines.push(`| ${ROLE_LABEL[role]} | ${result.routes[role]} |`);
-  lines.push("", "#### 审核裁决", result.arbitration || "(无输出)");
-  if (result.reveal !== undefined) {
-    lines.push("", `报告 X 来自${ROLE_LABEL[result.reveal.X]}，报告 Y 来自${ROLE_LABEL[result.reveal.Y]}。`);
-  }
-  if (result.warnings.length) {
-    lines.push("", "#### 警告");
-    for (const warning of result.warnings) lines.push(`- ${warning}`);
-  }
-  return [{ type: "text", text: lines.join("\n") }];
+  return [{ type: "text", text: formatVerification(result) }];
 }
 
 /**
@@ -197,6 +192,84 @@ async function resolveRoutes(agent, rootCtx, preset, args) {
   return { routes, warnings };
 }
 
+/**
+ * Run one full verification: two analysts in parallel, then the reviewer over
+ * their anonymous reports. Shared by the tool and the `/lyhx-multi_model_verify` command so
+ * both entries resolve routes, enforce the budget, and report failures the same way.
+ * @param {{ subagents: object, agent: object, rootCtx: object,
+ *   args: { task: string, blind?: boolean, timeoutMinutes?: number } & Record<string, unknown>,
+ *   outerSignal?: AbortSignal }} input
+ * @returns {Promise<{ error: string } | Record<string, unknown>>} the result object.
+ */
+async function runVerification({ subagents, agent, rootCtx, args, outerSignal }) {
+  let preset;
+  try {
+    preset = loadPreset();
+  } catch (error) {
+    return { error: error.message };
+  }
+  const minutes = args.timeoutMinutes ?? preset.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
+  const budget = new TimeBudget(minutes, outerSignal);
+  try {
+    const resolved = await resolveRoutes(agent, rootCtx, preset, args);
+    if (resolved.error !== undefined) return { error: resolved.error };
+    const { routes, warnings } = resolved;
+
+    const providerName = typeof preset.subagentProvider === "string" && preset.subagentProvider ? preset.subagentProvider : DEFAULT_PROVIDER;
+    const provider = subagents.getProvider?.(providerName);
+    if (provider === undefined) return { error: `子 Agent 后端 ${providerName} 未注册，无法启动分析。` };
+    if (!provider.capabilities?.agentOptions) return { error: `子 Agent 后端 ${providerName} 不支持指定模型，无法执行多模型验证。` };
+
+    const analystPrompt = buildAnalystPrompt(args.task);
+    const blind = args.blind ?? true;
+    const mapping = blind ? blindMapping() : { X: "analyst1", Y: "analyst2" };
+    const settled = await Promise.allSettled([
+      runChild(subagents, providerName, agent, routes.analyst1, analystPrompt, { label: "analyst-1", signal: budget.signal }),
+      runChild(subagents, providerName, agent, routes.analyst2, analystPrompt, { label: "analyst-2", signal: budget.signal }),
+    ]);
+
+    const reports = {};
+    for (const [index, role] of ["analyst1", "analyst2"].entries()) {
+      const outcome = settled[index];
+      if (outcome.status === "rejected") return { error: `${ROLE_LABEL[role]}执行失败：${budget.explain(outcome.reason)}` };
+      if (outcome.value.stopReason !== "completed") {
+        const detail = outcome.value.diagnostic === undefined ? "" : `：${outcome.value.diagnostic}`;
+        return { error: `${ROLE_LABEL[role]}未正常完成（${outcome.value.stopReason}）${detail}` };
+      }
+      if (!outcome.value.text) return { error: `${ROLE_LABEL[role]}没有返回任何文本结论` };
+      reports[role] = outcome.value.text;
+    }
+
+    const verdict = await runChild(
+      subagents,
+      providerName,
+      agent,
+      routes.reviewer,
+      buildReviewerPrompt(args.task, { X: reports[mapping.X], Y: reports[mapping.Y] }),
+      { label: "reviewer", signal: budget.signal },
+    );
+    if (verdict.stopReason !== "completed" || !verdict.text) {
+      const detail = verdict.diagnostic === undefined ? "" : `：${verdict.diagnostic}`;
+      return { error: `审核员未产出裁决（${verdict.stopReason}）${detail}` };
+    }
+
+    const used = {};
+    for (const role of ROLES) used[role] = formatRoute(routes[role]);
+    return {
+      blind,
+      reveal: mapping,
+      routes: used,
+      reports: { X: reports[mapping.X], Y: reports[mapping.Y] },
+      arbitration: verdict.text,
+      warnings,
+    };
+  } catch (error) {
+    return { error: budget.explain(error) };
+  } finally {
+    budget.dispose();
+  }
+}
+
 export function apply(ctx) {
   ctx.inject(["subagents"], (sub) => {
     const subagents = sub.subagents;
@@ -230,71 +303,7 @@ export function apply(ctx) {
             async execute(args, exec) {
               const agent = exec.agent;
               if (agent === undefined) throw new Error("multi_model_verify 需要由 Agent 调用");
-              let preset;
-              try {
-                preset = loadPreset();
-              } catch (error) {
-                return { error: error.message };
-              }
-              const budget = new TimeBudget(preset.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES, exec.signal);
-              try {
-                const resolved = await resolveRoutes(agent, ctx, preset, args);
-                if (resolved.error !== undefined) return { error: resolved.error };
-                const { routes, warnings } = resolved;
-
-                const providerName = typeof preset.subagentProvider === "string" && preset.subagentProvider ? preset.subagentProvider : DEFAULT_PROVIDER;
-                const provider = subagents.getProvider?.(providerName);
-                if (provider === undefined) return { error: `子 Agent 后端 ${providerName} 未注册，无法启动分析。` };
-                if (!provider.capabilities?.agentOptions) return { error: `子 Agent 后端 ${providerName} 不支持指定模型，无法执行多模型验证。` };
-
-                const analystPrompt = buildAnalystPrompt(args.task);
-                const blind = args.blind ?? true;
-                const mapping = blind ? blindMapping() : { X: "analyst1", Y: "analyst2" };
-                const settled = await Promise.allSettled([
-                  runChild(subagents, providerName, agent, routes.analyst1, analystPrompt, { label: "analyst-1", signal: budget.signal }),
-                  runChild(subagents, providerName, agent, routes.analyst2, analystPrompt, { label: "analyst-2", signal: budget.signal }),
-                ]);
-
-                const reports = {};
-                for (const [index, role] of ["analyst1", "analyst2"].entries()) {
-                  const outcome = settled[index];
-                  if (outcome.status === "rejected") return { error: `${ROLE_LABEL[role]}执行失败：${budget.explain(outcome.reason)}` };
-                  if (outcome.value.stopReason !== "completed") {
-                    const detail = outcome.value.diagnostic === undefined ? "" : `：${outcome.value.diagnostic}`;
-                    return { error: `${ROLE_LABEL[role]}未正常完成（${outcome.value.stopReason}）${detail}` };
-                  }
-                  if (!outcome.value.text) return { error: `${ROLE_LABEL[role]}没有返回任何文本结论` };
-                  reports[role] = outcome.value.text;
-                }
-
-                const verdict = await runChild(
-                  subagents,
-                  providerName,
-                  agent,
-                  routes.reviewer,
-                  buildReviewerPrompt(args.task, { X: reports[mapping.X], Y: reports[mapping.Y] }),
-                  { label: "reviewer", signal: budget.signal },
-                );
-                if (verdict.stopReason !== "completed" || !verdict.text) {
-                  const detail = verdict.diagnostic === undefined ? "" : `：${verdict.diagnostic}`;
-                  return { error: `审核员未产出裁决（${verdict.stopReason}）${detail}` };
-                }
-
-                const used = {};
-                for (const role of ROLES) used[role] = formatRoute(routes[role]);
-                return {
-                  blind,
-                  reveal: mapping,
-                  routes: used,
-                  reports: { X: reports[mapping.X], Y: reports[mapping.Y] },
-                  arbitration: verdict.text,
-                  warnings,
-                };
-              } catch (error) {
-                return { error: budget.explain(error) };
-              } finally {
-                budget.dispose();
-              }
+              return runVerification({ subagents, agent, rootCtx: ctx, args, outerSignal: exec.signal });
             },
           }),
           "dsh-multi-model-verify: multi_model_verify tool",
@@ -340,6 +349,48 @@ export function apply(ctx) {
           }),
           "dsh-multi-model-verify: multi_model_verify_preset tool",
         ),
+    );
+  });
+
+  // The slash command is a second entry to the same verification: it runs in the
+  // receiving agent's tree without creating a model turn, so the task text reaches
+  // both analysts exactly as the human typed it. Preset edits reuse savePreset and
+  // clearPreset, so the page, the tools, and this command share one validated store.
+  ctx.inject(["subagents", "commands"], (scoped) => {
+    const subagents = scoped.subagents;
+    scoped.effect(
+      () =>
+        scoped.commands.register({
+          name: VERIFY_COMMAND,
+          description: "两个模型并排分析同一任务，第三个模型匿名盲评裁决（预设与设置页共用）",
+          input: { hint: "<任务文本>；--help 看完整用法" },
+          async handler(invocation) {
+            const parsed = parseVerifyCommand(invocation.rawInput);
+            if (parsed.kind === "error") return { kind: "error", text: parsed.message };
+            if (parsed.kind === "help") return { kind: "success", text: VERIFY_HELP };
+            if (parsed.kind === "preset" || parsed.kind === "preset-set" || parsed.kind === "preset-clear") {
+              try {
+                if (parsed.kind === "preset-clear") {
+                  const removed = clearPreset();
+                  return { kind: "success", text: removed ? "预设已删除。" : "没有可删除的预设。" };
+                }
+                if (parsed.kind === "preset-set") savePreset(parsed.patch);
+                return { kind: "success", text: formatPresetView(loadPreset(), presetPath()) };
+              } catch (error) {
+                return { kind: "error", text: error.message };
+              }
+            }
+            const result = await runVerification({
+              subagents,
+              agent: invocation.agent,
+              rootCtx: ctx,
+              args: { ...parsed.overrides, task: parsed.task },
+              outerSignal: invocation.signal,
+            });
+            return { kind: result.error === undefined ? "success" : "error", text: formatVerification(result) };
+          },
+        }),
+      "dsh-multi-model-verify: verify command",
     );
   });
 
