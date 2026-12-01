@@ -3,9 +3,10 @@
 DSH 插件：两个模型并排分析同一任务，第三个模型在匿名标签下审核并裁决；角色路由可在设置页可视化配置。
 
 - 工具：`multi_model_verify`、`multi_model_verify_preset`
+- 命令：`/lyhx-multi_model_verify`（`/lyhx-multi_model_verify <任务文本>` 直接跑一次；`/lyhx-multi_model_verify help` 看完整用法，含 `preset` 读写）
 - 设置页：**Settings → 多模型验证**（三个角色的供应商/模型/思考强度 + 单次调用时间预算）
-- 预设：保存在 `$DSH_HOME/dsh-multi-model-verify/preset.json`，全机共用；设置页与 `multi_model_verify_preset` 读写同一份
-- 只依赖宿主内置的 `tools`、`webServer`、`connection` 与 `subagents` 服务，无第三方依赖
+- 预设：保存在 `$DSH_HOME/dsh-multi-model-verify/preset.json`，全机共用；设置页、工具与命令读写同一份
+- 只依赖宿主内置的 `tools`、`commands`、`webServer`、`connection` 与 `subagents` 服务，无第三方依赖
 
 ```bash
 npm test
@@ -21,3 +22,8 @@ npm test
 
 - 打开 Settings 里的「多模型验证」，改完点保存，下一次 `multi_model_verify` 调用即生效。
 - 不想开页面时，仍可让 Agent 调 `multi_model_verify_preset`（`get`/`set`/`clear`），或直接改上面的 JSON（写入时不校验，读取时会校验 JSON 格式）。
+
+两种触发方式，产物一致：
+
+- 对话触发：让 Agent 调 `multi_model_verify` 工具（需要 Agent 判断要不要做这次验证时用）。
+- 命令触发：输入框敲 `/lyhx-multi_model_verify <任务文本>`，不经过模型回合，任务文本原样送到两位分析员；`--blind=false`、`--timeout=<分钟>`、`--analyst1=<…>` 等只作用于本次，`/lyhx-multi_model_verify preset` 系列改的是同一份预设。

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Multi-model verify",
-    "description": "Analyses one task with two models, then has a third model audit and arbitrate the two reports under anonymous labels. Analyst and reviewer routes are set on the plugin's Settings page or saved once for reuse.",
+    "description": "Analyses one task with two models, then has a third model audit and arbitrate the two reports under anonymous labels. Analyst and reviewer routes are set on the plugin's Settings page or saved once for reuse; the /lyhx-multi_model_verify command triggers the same run without a model turn.",
     "detail": "docs/DETAIL.md"
   }
 }

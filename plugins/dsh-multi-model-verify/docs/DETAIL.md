@@ -21,6 +21,25 @@
 
 修改预设：调用 `multi_model_verify_preset`（`get` / `set` / `clear`）。预设保存在 `$DSH_HOME/dsh-multi-model-verify/preset.json`，对所有会话生效。
 
+## 斜杠命令
+
+在输入框敲 `/lyhx-multi_model_verify`，不必先让 Agent 决定要不要做验证：
+
+| 写法 | 作用 |
+| --- | --- |
+| `/lyhx-multi_model_verify <任务文本>` | 按预设跑一次 |
+| `/lyhx-multi_model_verify --blind=false <任务文本>` | 公开评审（默认盲评） |
+| `/lyhx-multi_model_verify --timeout=6 <任务文本>` | 覆盖本次时间预算（分钟） |
+| `/lyhx-multi_model_verify --analyst1=<provider/model[:effort]> --analyst2=<…> --reviewer=<…> <任务文本>` | 覆盖本次路由，不改预设 |
+| `/lyhx-multi_model_verify preset` | 查看预设与文件路径 |
+| `/lyhx-multi_model_verify preset set analyst1=<…> analyst2=<…> reviewer=<…> timeout=<分钟> provider=<子 Agent 后端>` | 写入预设（路由写空值表示清除该角色） |
+| `/lyhx-multi_model_verify preset clear` | 删除预设文件 |
+| `/lyhx-multi_model_verify help` | 完整用法 |
+
+命令在接收命令的 agent 名下直接启动三个子 Agent，**不创建模型回合**：任务文本原样送到两位分析员手里，不经过主模型改写。参数只解析到第一个非参数 token，之后的内容全部算任务文本，因此任务里可以正常出现 `--blind=false` 这类字面量。`--flag=value` 与 `--flag value` 两种写法都接受。
+
+命令与工具、设置页写同一份 `preset.json`、共用同一套校验（`savePreset` / `normalizeRoute`），不存在第二套保存规则。
+
 ## 可视化配置
 
 设置页 **Settings → 多模型验证** 提供三个角色的可视化编辑：每个角色选供应商、模型与思考强度（`minimal` / `low` / `medium` / `high` / `xhigh` / `max`，留空为默认），并可设单次调用的时间预算（分钟）。保存写回同一份 `preset.json`，校验规则与工具一致：非法路由被拒绝且不改动文件；页面还会在「两位分析员同模型」或「审核员与某位分析员同模型」时给出警告，并显示预设文件的绝对路径。
@@ -41,3 +60,4 @@
 - 两路分析员是同一个模型时仍会执行，但会在结果里给出警告：同模型盲点无法通过盲评消除。
 - 单次调用受时间预算约束（默认 10 分钟）；超时会取消全部子 Agent 并报出原因。
 - 审核员的裁决质量依赖其自身能力；插件只保证匿名与流程对等，不保证裁决一定正确。
+- 斜杠命令是一次阻塞执行：期间没有流式进度，结果在裁决完成后一次性呈现；取消走命令自身的取消信号与时间预算。
