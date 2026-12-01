@@ -1,0 +1,7 @@
+url: https://github.com/FE-runner/liyang-dsh-plugins/tree/main/plugins/dsh-multi-model-verify
+name: FE-runner/liyang-dsh-plugins#dsh-multi-model-verify
+category: tools
+description:
+  en: Two models analyse the same task independently, then a third model audits both reports under anonymous labels and arbitrates.
+  zh: 两个模型独立分析同一任务，再由第三个模型在匿名标签下审核两份报告并裁决。
+icon: https://raw.githubusercontent.com/FE-runner/liyang-dsh-plugins/main/plugins/dsh-multi-model-verify/assets/icon-180.png

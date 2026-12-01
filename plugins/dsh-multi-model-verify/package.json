@@ -1,10 +1,21 @@
 {
   "name": "dsh-multi-model-verify",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "description": "Two-model parallel analysis with a blind third-model arbitration; roles are preset once and reused.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FE-runner/liyang-dsh-plugins.git",
+    "directory": "plugins/dsh-multi-model-verify"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "multi-model",
+    "verification",
+    "arbitration"
+  ],
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",
@@ -16,6 +27,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
+    "assets",
     "icon.svg",
     "README.md"
   ],

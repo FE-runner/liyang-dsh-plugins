@@ -33,3 +33,4 @@ coverage/
 
 # 临时文件
 *.tmp
+*.tgz
