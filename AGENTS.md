@@ -1,0 +1,33 @@
+# AGENTS.md
+
+本仓库是 DSH（DeepSeek Harness）插件集合：一个子目录一个插件，各自独立安装，互不依赖。
+
+## 结构约定
+
+- 新增插件建独立目录，至少包含 `index.js`、`lib/`、`cordis.patch.yml`、`locale/{zh,en}.json`、`README.md`、`package.json`、`tests/`。
+- 插件 `package.json` 保持 `private: true`，声明 `dsh.bundle.patch` 与 `dsh.manifestVersion`；宿主能力用 `peerDependencies`（如 `@deepseek-ai/dsh-tools`），不引入第三方运行时依赖。
+- 纯逻辑放 `lib/`，不碰宿主服务与 I/O，便于 `node --test` 直接覆盖；宿主接线只写在 `index.js`。
+- 根目录不建 `package.json`、不做 workspace；多个插件的测试各跑各的，需要统一命令时再一起评估。
+
+## 开发与验证
+
+- 测试：`cd <plugin> && npm test`。运行时要求 Node 20+（插件用到 `AbortSignal.any`）。
+- 改动后至少跑该插件的全部测试；只改文档时，交付里说明未跑测试的原因，不要含糊成「应该没问题」。
+- 安装验收交给插件管理器装目录、工具真正出现在 profile 并调用成功；不要以「文件已写入」或「测试通过」单独宣称生效。
+- 不 patch DSH 内置产物；优先走插件与官方扩展点，并留兜底。
+
+## 提交与推送
+
+- 用 Conventional Commits；正文含 `- 动机：`、`- 改动：`、`- 影响：` 三条；一次提交只做一件事（源码、文档、忽略规则分开）。
+- 远端：`origin` 是 GitHub（公开），`domob` 是内部 GitLab。推送前确认目标，不默认两边都推。
+- 不擅自把内部仓库公开、改可见性或新建公开远端。
+
+## 忽略规则
+
+- `.DS_Store`、`node_modules/`、`*.tmp`、日志与 `.env*` 已忽略；不要用 `git add -f` 绕过。
+- 提交前检查 `git status`，确认没有系统文件或临时产物混进来。
+
+## 文档
+
+- 仓库根 `README.md` 面向使用者，只做入口；插件细节写在插件自己的 `README.md` 与 `docs/DETAIL.md`。
+- 改动涉及安装方式、命令或目录结构时，同步更新对应 README，避免文档与实现漂移。
