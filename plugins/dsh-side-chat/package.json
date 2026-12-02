@@ -1,0 +1,52 @@
+{
+  "name": "@lyhx/dsh-side-chat",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Open another DSH conversation in the right Sidebar while the current Session keeps running.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FE-runner/liyang-dsh-plugins.git",
+    "directory": "plugins/dsh-side-chat"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "sidebar",
+    "side-chat",
+    "conversation"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "assets",
+    "icon.svg",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/client.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    },
+    "manifestVersion": 1
+  }
+}

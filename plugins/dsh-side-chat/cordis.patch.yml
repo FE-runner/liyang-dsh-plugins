@@ -1,0 +1,10 @@
+# Bundle patch for dsh-side-chat.
+#
+# The row mounts the Host half, which is an empty shell: this plugin is a
+# browser-side feature. It registers a right-Sidebar tab type that renders the
+# shared Conversation content for a Session the user picks in the Web client, so
+# nothing about Session creation, retention, or rendering crosses the Host.
+- insert:
+    - id: dsh-side-chat
+      name: '@lyhx/dsh-side-chat'
+      config: {}

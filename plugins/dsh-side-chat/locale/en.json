@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Side chat",
+    "description": "Open another DSH conversation in the right Sidebar while the current Session keeps running. Host an existing Session, branch the current one, or start a blank chat. It is the real Conversation surface with its Composer, not a read-only preview.",
+    "detail": "docs/DETAIL.md"
+  }
+}
