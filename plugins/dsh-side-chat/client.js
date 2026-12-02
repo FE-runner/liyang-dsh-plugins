@@ -78,7 +78,7 @@ window.__ModuleLoader__.load({
         font: 'inherit',
         fontSize: '12px',
         padding: '2px 8px',
-        color: 'var(--dsw-alias-text-secondary, #6b7280)',
+        color: 'var(--dsw-alias-label-secondary, #5b6472)',
         background: 'transparent',
         border: 'none',
         borderRadius: '6px',
@@ -91,18 +91,25 @@ window.__ModuleLoader__.load({
         font: 'inherit',
         fontSize: '12px',
         lineHeight: '18px',
-        padding: '2px 8px',
-        color: 'var(--dsw-alias-text-secondary, #6b7280)',
-        background: 'transparent',
-        border: '1px solid var(--dsw-alias-border-default, rgba(128,128,128,0.35))',
+        fontWeight: 500,
+        padding: '2px 10px',
+        color: 'var(--dsw-alias-label-primary, #1f2328)',
+        background: 'var(--dsw-alias-bg-layer-1, #ffffff)',
+        border: '1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.3))',
         borderRadius: '999px',
         cursor: 'pointer',
         whiteSpace: 'nowrap',
       },
-      headerActionBusy: { cursor: 'progress', opacity: 0.7 },
+      headerActionHover: {
+        color: 'var(--dsw-alias-brand-primary, #247bbf)',
+        borderColor: 'var(--dsw-alias-brand-primary, #247bbf)',
+        background: 'var(--dsw-alias-bg-layer-2, #eef3f9)',
+      },
+      headerActionBusy: { cursor: 'progress', opacity: 0.8 },
       headerActionFailed: {
-        color: 'var(--dsw-alias-text-danger, #b91c1c)',
-        borderColor: 'var(--dsw-alias-text-danger, #b91c1c)',
+        color: 'var(--dsw-alias-state-error-primary, #b91c1c)',
+        borderColor: 'var(--dsw-alias-state-error-primary, #b91c1c)',
+        background: 'var(--dsw-alias-bg-layer-1, #ffffff)',
       },
     }
 
@@ -257,6 +264,7 @@ window.__ModuleLoader__.load({
      */
     function SideChatHeaderAction(props) {
       const [phase, setPhase] = React.useState('idle')
+      const [hover, setHover] = React.useState(false)
       const label = phase === 'busy'
         ? props.t('newAsideBusy')
         : phase === 'failed' ? props.t('newAsideFailed') : props.t('newAside')
@@ -264,11 +272,14 @@ window.__ModuleLoader__.load({
         type: 'button',
         style: {
           ...style.headerAction,
+          ...(phase === 'idle' && hover ? style.headerActionHover : {}),
           ...(phase === 'busy' ? style.headerActionBusy : {}),
           ...(phase === 'failed' ? style.headerActionFailed : {}),
         },
         title: props.t('newAsideHint'),
         disabled: phase === 'busy',
+        onMouseEnter: () => { setHover(true) },
+        onMouseLeave: () => { setHover(false) },
         onClick: () => {
           if (phase === 'busy') return
           setPhase('busy')
