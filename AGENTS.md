@@ -4,6 +4,7 @@
 
 ## 结构约定
 
+- 建新插件前先查市场：用 `plugin_market` 的 `list_indexes` → `list_plugins` 以多组关键词（中英文、功能描述、宿主说法）检索已收录插件，必要时用 `explain_plugin` 看详情。确属同类时先向用户说明差异与取舍（复用 / 接入 / 仍自建），再动手，避免重复造轮子。
 - 新插件建在 `plugins/` 下，一个插件一个独立目录。目录浅一点是硬要求：插件市场的 CI 只从仓库根或 `packages/`、`plugins/`、`apps/` 子包读取 `package.json` 里的 `dsh.bundle`，放到别处会被判为不可安装。
 - 每个插件目录至少包含 `index.js`、`lib/`、`cordis.patch.yml`、`locale/{zh,en}.json`、`README.md`、`LICENSE`、`package.json`、`tests/`。
 - 插件 `package.json` 不设 `private`（这些包要能被 `dsh plugin add` 安装、能发 npm），包名统一用 `@lyhx/` scope（如 `@lyhx/dsh-multi-model-verify`），需声明 `dsh.bundle.patch`、`dsh.manifestVersion`，并写指向本仓库的 `repository.directory`；宿主能力用 `peerDependencies`（如 `@deepseek-ai/dsh-tools`），不引入第三方运行时依赖。
