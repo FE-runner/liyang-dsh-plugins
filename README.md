@@ -6,7 +6,7 @@
 
 | 插件 | 说明 | 版本 |
 | --- | --- | --- |
-| [dsh-multi-model-verify](plugins/dsh-multi-model-verify/README.md) | 两个模型并排分析同一任务，第三个模型在匿名标签下审核并裁决 | 0.1.0 |
+| [dsh-multi-model-verify](plugins/dsh-multi-model-verify/README.md) | 两个模型并排分析同一任务，第三个模型在匿名标签下审核并裁决 | 0.3.0 |
 
 ### dsh-multi-model-verify
 
