@@ -37,7 +37,12 @@
 
 ## 审查记录
 
-（待 review-plan / review-code 填写）
+- **review-plan：3 轮，终止类型 `normal`（正常清零）**
+  - 第 1 轮：2 Critical / 6 Warning / 2 Info（2 Critical 修复；1 条「可自动修=是」Warning 修复；4 条「不可自动修 + 影响落地=是」曾转人工，用户采纳 5 项口径后继续）。
+  - 第 2 轮：1 Critical / 1 Warning / 3 Info（均为单点机械改动）。
+  - 第 3 轮：0 Critical / 0 Warning / 0 Info，判定「正常清零」。
+  - 基线 `6eece33`；每轮修复后 `openspec validate --changes add-dsh-spec-sync` 均通过（1 passed / 0 failed）。
+- **review-code**：（待填写）
 
 ## 实施说明
 

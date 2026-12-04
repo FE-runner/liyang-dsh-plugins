@@ -30,7 +30,7 @@ Context0 知识库 `skills-market`（kb_id=30）与 `skills-market` 仓库的实
 ## Impact
 
 - 新增 `plugins/dsh-spec-sync/`：`index.js`（宿主接线：工具、路由、定时）、`client.js`（设置页/侧边栏）、`lib/`（纯逻辑：paths / plan / report / config）、`io.js`（唯一 I/O 层）、`bin/cli.js`（外部调用）、测试、locale、图标与文档。
-- 新增运行时依赖：`peerDependencies` 仅 `@deepseek-ai/dsh-tools`；**不引入第三方运行时依赖**。
+- 新增运行时依赖：`peerDependencies` 为 `@deepseek-ai/dsh-tools` 与 `@deepseek-ai/cordis-plugin-timer`；**不引入第三方运行时依赖**。
 - 对外部系统的读写：GitLab 只读 API（tree / files raw）、Context0 读写 API（documents 列表与 upload）。不触碰现有插件的代码与 profile 配置。
 - 密钥落盘：`$DSH_HOME/dsh-spec-sync/credentials.json`（0600，不在 git 工作区内）；日志需脱敏。
 - 与既有插件无命名冲突；侧边栏入口与 `dsh-prime-memory` 的「记忆库」并列，座位相同、互不覆盖。
