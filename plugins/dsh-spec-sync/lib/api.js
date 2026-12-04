@@ -1,6 +1,7 @@
 /** Console API surface: pure logic behind the route. No HTTP, no host services. */
 
 import { normalizeConfig, toDisk } from "./config.js";
+import { DEFAULT_SCHEDULE } from "./schedule.js";
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -14,8 +15,6 @@ function asClientError(error) {
   if (error instanceof ApiError) return error;
   return new ApiError(400, error instanceof Error ? error.message : String(error));
 }
-
-const DEFAULT_SCHEDULE = { enabled: false, intervalHours: 24 };
 
 /**
  * Build the operations the console calls. Every dependency is injected so the

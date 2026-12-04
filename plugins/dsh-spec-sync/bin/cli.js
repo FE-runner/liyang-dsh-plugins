@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /** CLI entry: the same syncProject the tool and the console use. */
 
+import { pathToFileURL } from "node:url";
+
 import { dataDirOf, readConfig, resolveCredentials, syncProject } from "../io.js";
 import { findProject, normalizeConfig } from "../lib/config.js";
 
@@ -15,24 +17,35 @@ const USAGE = `用法: dsh-spec-sync [选项]
 凭据顺序：$DSH_HOME/dsh-spec-sync/credentials.json → 环境变量 → 宿主凭据服务。
 `;
 
-function parseArgs(argv) {
+/** Read the value of an option, rejecting a missing value or a following flag. */
+function readValue(argv, index, flag) {
+  const value = argv[index + 1];
+  if (value === undefined || value.startsWith("--")) throw new Error(`${flag} 需要一个值`);
+  return value;
+}
+
+export function parseArgs(argv) {
   const options = { apply: false, json: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--help" || arg === "-h") options.help = true;
     else if (arg === "--apply") options.apply = true;
     else if (arg === "--json") options.json = true;
-    else if (arg === "--project") options.project = argv[++index];
-    else if (arg === "--ref") options.ref = argv[++index];
-    else if (arg.startsWith("--")) throw new Error(`未知选项：${arg}`);
+    else if (arg === "--project") {
+      options.project = readValue(argv, index, "--project");
+      index += 1;
+    } else if (arg === "--ref") {
+      options.ref = readValue(argv, index, "--ref");
+      index += 1;
+    } else if (arg.startsWith("--")) throw new Error(`未知选项：${arg}`);
   }
   return options;
 }
 
-async function main() {
+export async function main(argv = process.argv.slice(2)) {
   let options;
   try {
-    options = parseArgs(process.argv.slice(2));
+    options = parseArgs(argv);
   } catch (error) {
     process.stderr.write(`${error.message}\n\n${USAGE}`);
     return 2;
@@ -92,12 +105,16 @@ async function main() {
   return failed ? 1 : 0;
 }
 
-main().then(
-  (code) => {
-    process.exitCode = code;
-  },
-  (error) => {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-    process.exitCode = 1;
-  },
-);
+/** Only run when executed directly, so tests can import parseArgs. */
+const invokedDirectly = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (invokedDirectly) {
+  main().then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    },
+  );
+}

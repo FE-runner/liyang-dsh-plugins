@@ -29,7 +29,7 @@ spec_sync({ project?: "skills-market", apply?: false, ref?: "master" })
 ```sh
 node bin/cli.js --project skills-market            # 只读试运行
 node bin/cli.js --project skills-market --apply    # 真正写入
-node bin/cli.js --all --json                       # 全部项目，结构化输出
+node bin/cli.js --json                             # 全部启用项目，结构化输出
 ```
 
 控制面里也可以试运行、执行并看进度，执行前需要二次确认。
@@ -62,7 +62,7 @@ $DSH_HOME/dsh-spec-sync/
 
 ## 不做什么
 
-不自动删除知识库文档；不做项目自动发现；不看 `master`/`main` 以外的分支（需显式配置）；不上传 `changes/**` 与 `archive/**`；不做系统级定时器（宿主未运行即不执行、也不补历史）；页面不支持 cron 表达式。
+不自动删除知识库文档；不做项目自动发现；不看 `master`/`main` 以外的分支（需显式配置）；不上传 `changes/**` 与 `archive/**`；不做系统级定时器（宿主未运行即不执行、也不补历史）；页面不支持 cron 表达式；**CLI 在宿主进程之外发起，不参与同项目的运行互斥**（互斥只在宿主进程内的工具、控制面与定时之间生效）。
 
 ## 开发
 

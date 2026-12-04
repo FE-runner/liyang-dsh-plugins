@@ -303,6 +303,7 @@ export async function syncProject({
   concurrency = 4,
   log = true,
   now = new Date().toISOString(),
+  onProgress,
 } = {}) {
   const creds = credentials ?? (await resolveCredentials({ dataDir }));
   const gitlab = createGitLab({ token: creds.gitlabToken, fetchImpl });
@@ -312,17 +313,32 @@ export async function syncProject({
   const tree = await gitlab.listTree({ project: project.gitlab, ref: project.ref });
   const wanted = tree.filter((path) => inScope(path, scope));
 
+  const report = (phase, processed, total) => {
+    try {
+      onProgress?.({ phase, processed, total });
+    } catch {
+      // A broken progress consumer must never fail the run.
+    }
+  };
+
   const failed = [];
   const remote = [];
+  let scanned = 0;
+  report("scan", 0, wanted.length);
   await mapLimit(wanted, concurrency, async (path) => {
     try {
       const bytes = await gitlab.readRaw({ project: project.gitlab, path, ref: project.ref });
       remote.push({ path, hash: sha256Hex(bytes), bytes });
     } catch (error) {
       failed.push({ path, reason: error });
+    } finally {
+      scanned += 1;
+      report("scan", scanned, wanted.length);
     }
   });
   remote.sort((left, right) => left.path.localeCompare(right.path));
+  // Bytes already fetched for hashing are reused for upload: upload what was verified.
+  const bytesByPath = new Map(remote.map((entry) => [entry.path, entry.bytes]));
 
   const documents = await context0.listDocuments({ kbId: project.kbId });
   const scopedDocs = documents.filter((doc) => doc.external_id && inScope(doc.external_id, scope));
@@ -330,9 +346,11 @@ export async function syncProject({
 
   if (apply && (plan.add.length > 0 || plan.update.length > 0)) {
     const uploads = [...plan.add, ...plan.update];
+    let uploaded = 0;
+    report("upload", 0, uploads.length);
     await mapLimit(uploads, concurrency, async (item) => {
       try {
-        const bytes = item.bytes ?? (await gitlab.readRaw({ project: project.gitlab, path: item.path, ref: project.ref }));
+        const bytes = bytesByPath.get(item.path) ?? (await gitlab.readRaw({ project: project.gitlab, path: item.path, ref: project.ref }));
         await context0.upload({
           kbId: project.kbId,
           externalId: item.path,
@@ -342,6 +360,9 @@ export async function syncProject({
         });
       } catch (error) {
         failed.push({ path: item.path, reason: error });
+      } finally {
+        uploaded += 1;
+        report("upload", uploaded, uploads.length);
       }
     });
 
@@ -357,7 +378,7 @@ export async function syncProject({
             externalId: item.path,
             folderPath: folderPathOf(item.path),
             title: titleOf(item.path),
-            bytes: await gitlab.readRaw({ project: project.gitlab, path: item.path, ref: project.ref }),
+            bytes: bytesByPath.get(item.path) ?? (await gitlab.readRaw({ project: project.gitlab, path: item.path, ref: project.ref })),
           });
         } catch (error) {
           failed.push({ path: item.path, reason: error });

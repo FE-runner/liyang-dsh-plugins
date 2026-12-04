@@ -172,3 +172,43 @@ test("a single unreadable file is collected, not thrown", async () => {
   assert.equal(result.failed[0].path, "openspec/specs/b/spec.md");
   assert.equal(result.plan.add.length, 2);
 });
+test("progress is reported during scan and upload", async () => {
+  const dataDir = await tempDir();
+  const { fetchImpl } = makeFetch({ serverHashes: {} });
+  const events = [];
+
+  await syncProject({
+    project,
+    apply: true,
+    credentials,
+    fetchImpl,
+    dataDir,
+    onProgress: (event) => events.push(event),
+  });
+
+  const scan = events.filter((event) => event.phase === "scan");
+  const upload = events.filter((event) => event.phase === "upload");
+  assert.equal(scan.length > 0, true);
+  assert.equal(scan.at(-1).processed, scan.at(-1).total);
+  assert.equal(scan.at(-1).total, 3);
+  assert.equal(upload.at(-1).processed, upload.at(-1).total);
+});
+
+test("a broken progress consumer cannot fail the run", async () => {
+  const dataDir = await tempDir();
+  const { fetchImpl } = makeFetch({ serverHashes: {} });
+
+  const result = await syncProject({
+    project,
+    apply: false,
+    credentials,
+    fetchImpl,
+    dataDir,
+    onProgress: () => {
+      throw new Error("consumer bug");
+    },
+  });
+
+  assert.equal(result.plan.add.length, 3);
+  assert.equal(result.failed.length, 0);
+});

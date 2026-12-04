@@ -42,6 +42,24 @@ window.__ModuleLoader__.load({
       ['enabled', '启用'],
     ];
 
+    // Seats the host did not provide; filled by seatGuard at registration time.
+    const degradedSeats = [];
+
+    /**
+     * Register one seat, degrading instead of throwing when the host does not
+     * provide it. The settings section is required; the other two are optional.
+     */
+    function seatGuard(slots, name, contribute) {
+      try {
+        slots.inject(name, contribute);
+        return true;
+      } catch (error) {
+        degradedSeats.push(name);
+        console.warn(`[dsh-spec-sync] 座位不可用，已降级：${name}`, error);
+        return false;
+      }
+    }
+
     function ConsolePage() {
       const [state, setState] = React.useState(null);
       const [error, setError] = React.useState('');
@@ -202,6 +220,9 @@ window.__ModuleLoader__.load({
         h('div', {},
           h('h2', { style: style.title }, '规格同步'),
           h('p', { style: style.hint }, '把仓库里的规格文档按内容哈希同步到 Context0 知识库。默认只读，不删除任何文档。'),
+          degradedSeats.length > 0
+            ? h('p', { style: style.hint }, `以下座位不可用，已降级：${degradedSeats.join('、')}。设置页入口与工具不受影响。`)
+            : null,
         ),
         error ? h('p', { style: style.error, role: 'alert' }, error) : null,
         notice ? h('p', { style: style.hint }, notice) : null,
@@ -256,7 +277,7 @@ window.__ModuleLoader__.load({
           h('div', { style: style.row },
             h('button', { style: style.button, onClick: () => start(false), disabled: busy }, '试运行'),
             h('button', { style: style.primary, onClick: () => start(true), disabled: busy }, '执行同步'),
-            job ? h('span', { style: style.hint }, `状态：${job.state}${job.counts ? ` · 新增 ${job.counts.add} / 更新 ${job.counts.update} / 未变 ${job.counts.unchanged} / 远端多出 ${job.counts.remoteOnly}` : ''}`) : null,
+            job ? h('span', { style: style.hint }, `状态：${job.state}${job.total > 0 ? ` · 进度 ${job.processed}/${job.total}（${job.phase ?? ''}）` : ''}${job.counts ? ` · 新增 ${job.counts.add} / 更新 ${job.counts.update} / 未变 ${job.counts.unchanged} / 远端多出 ${job.counts.remoteOnly}` : ''}`) : null,
           ),
           job?.summary ? h('pre', { style: { ...style.hint, whiteSpace: 'pre-wrap' } }, job.summary) : null,
           job?.error ? h('p', { style: style.error }, job.error) : null,
@@ -280,34 +301,26 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply(ctx) {
-        ctx.slots.inject('settings.section', () => ctx.slots.register({
+        seatGuard(ctx.slots, 'settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: 'dsh-spec-sync',
           order: 42,
           label: () => '规格同步',
         }, ConsolePage));
 
-        // The sidebar seat is not guaranteed; registration is best effort.
-        try {
-          ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-            name: 'sidebar.panellist',
-            id: 'dsh-spec-sync',
-            order: 9,
-            label: () => '规格同步',
-          }, ConsolePage));
-        } catch {
-          // Degrade to the settings page only.
-        }
+        // The sidebar and main seats are not guaranteed by the host.
+        seatGuard(ctx.slots, 'sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: 'dsh-spec-sync',
+          order: 9,
+          label: () => '规格同步',
+        }, ConsolePage));
 
-        try {
-          ctx.slots.inject('main', () => ctx.slots.register({
-            name: 'main',
-            id: 'dsh-spec-sync-page',
-            order: 42,
-          }, ConsolePage));
-        } catch {
-          // Same degradation.
-        }
+        seatGuard(ctx.slots, 'main', () => ctx.slots.register({
+          name: 'main',
+          id: 'dsh-spec-sync-page',
+          order: 42,
+        }, ConsolePage));
       },
     };
   },

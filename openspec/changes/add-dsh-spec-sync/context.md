@@ -42,7 +42,11 @@
   - 第 2 轮：1 Critical / 1 Warning / 3 Info（均为单点机械改动）。
   - 第 3 轮：0 Critical / 0 Warning / 0 Info，判定「正常清零」。
   - 基线 `6eece33`；每轮修复后 `openspec validate --changes add-dsh-spec-sync` 均通过（1 passed / 0 failed）。
-- **review-code**：（待填写）
+- **review-code：3 轮，终止类型 `normal`（正常清零）**
+  - 第 1 轮：0 Critical / 9 Warning / 3 Info（3 条「不可自动修 + 影响落地=是」曾转人工，用户选择「全部修掉」）。
+  - 第 2 轮：2 Critical / 1 Warning / 1 Info —— 两条 Critical 都是第 1 轮修复引入的回归：CLI 的 `takeValue` 闭包取不到循环变量、工具包装器重建 job 时丢了 `ref` 覆盖。
+  - 第 3 轮：0 Critical / 0 Warning / 1 Info，判定「正常清零」；剩余 Info 为 CLI 直跑判定对符号链接的边界观察，不阻塞。
+  - 基线 `591e2aa`；每轮自跑 `node --test`（最终 98 passed / 0 failed）、`node --check` 全入口、`openspec validate` 均通过。
 
 ## 实施说明
 
@@ -72,3 +76,11 @@
 - `node --check` 全部入口与 lib：通过。
 - `node bin/cli.js --help`：退出码 0，打印用法。
 - `grep -rn "fetch(\|node:fs" lib/`：无输出（`lib/` 保持零 I/O）。
+### 审查后修复（review-code 3 轮）
+
+- 字节复用：`syncProject` 建 `bytesByPath`，上传与回读重试优先复用已取内容，`readRaw` 仅兜底（apply 轮 raw 请求不再翻倍）。
+- 互斥统一：抽出 `beginJob`/`executeJob`，工具与控制面都走同一条路径，因此工具执行也占项目互斥槽并进 job 表；CLI 属进程外，改为在三处文档显式声明边界，不加锁。
+- 进度：`syncProject` 增加 `onProgress({phase, processed, total})`，job 与页面实时显示。
+- 座位降级：`lib/seats.js` 收缩为常量（删掉无调用方的守卫），`client.js` 的 `seatGuard` 在运行时注册失败即 `console.warn` + 页面标注。
+- 其它：`exclude` 与 `include` 同口径校验；`MAX_FINISHED_JOBS=20` 清理终结任务；`DEFAULT_SCHEDULE` 单一来源；README 去掉不存在的 `--all`；CLI 选项取值缺值即报错（并导出 `parseArgs` 以覆盖回归）。
+- 审查新发现并修复的两处回归：CLI `takeValue` 闭包作用域错误（会抛 `index is not defined`）、工具包装器丢弃 `ref` 覆盖（会把 master 内容当 main 写入）。

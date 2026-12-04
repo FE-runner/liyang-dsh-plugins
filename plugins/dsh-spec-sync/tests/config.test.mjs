@@ -88,3 +88,12 @@ test("lookup helpers respect the enabled flag", () => {
   assert.equal(findProject(config, "off").enabled, false);
   assert.deepEqual(enabledProjects(config).map((project) => project.name), ["skills-market"]);
 });
+test("exclude patterns are validated with the same matcher as include", () => {
+  const bad = normalizeProject({ ...valid, exclude: ["**/archive/**", "docs/[bad"] });
+  assert.equal(bad.ok, false);
+  assert.match(bad.errors.join(" "), /无法解析的目录表达式/);
+
+  const good = normalizeProject({ ...valid, exclude: ["**/archive/**"] });
+  assert.equal(good.ok, true);
+  assert.deepEqual(good.value.exclude, ["**/archive/**"]);
+});

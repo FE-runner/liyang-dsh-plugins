@@ -1,27 +1,15 @@
-/** Slot seats this plugin contributes to, and the degradation guard. Pure. */
+/** Slot seats this plugin contributes to. Pure: no browser, no host services. */
 
-/** Seats in registration order; the sidebar seat is the optional one. */
+/**
+ * Seat names, in registration order. This module is the single source of truth
+ * for the names: `client.js` is a browser bundle that cannot import it, so
+ * `tests/seats.test.mjs` checks that every name here appears there (drift guard).
+ */
 export const SEATS = {
   settings: "settings.section",
   panel: "sidebar.panellist",
   main: "main",
 };
 
-/**
- * Run one seat registration, converting a missing seat into a degraded result
- * instead of a thrown error. The caller logs the warning.
- */
-export function guardSeat(register) {
-  try {
-    register();
-    return { registered: true };
-  } catch (error) {
-    return { registered: false, error: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-/** True when every required seat name is present in the given list. */
-export function hasRequiredSeats(available) {
-  const list = available ?? [];
-  return list.includes(SEATS.settings);
-}
+/** Seats the plugin can live without. */
+export const OPTIONAL_SEATS = [SEATS.panel, SEATS.main];

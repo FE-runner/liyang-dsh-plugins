@@ -46,43 +46,72 @@ export function apply(ctx) {
     return undefined;
   };
 
-  const startRun = async ({ project, apply: applyMode }) => {
-    const config = await io.readConfig(dataDir);
-    if (!config.ok) throw new ApiError(400, config.errors.join("；"));
+  const MAX_FINISHED_JOBS = 20;
+
+  /** Keep the job table bounded: finished jobs are dropped oldest-first. */
+  const pruneJobs = () => {
+    const finished = [...jobs.values()].filter((job) => job.state !== "running");
+    while (finished.length > MAX_FINISHED_JOBS) {
+      const oldest = finished.shift();
+      jobs.delete(oldest.jobId);
+    }
+  };
+
+  /** Reserve a job slot; throws ApiError when the project is unknown, disabled or busy. */
+  const beginJob = ({ project, apply: applyMode, config }) => {
     const found = findProject(config.value, project);
     if (!found) throw new ApiError(404, `未知项目：${project}`);
     if (found.enabled === false) throw new ApiError(400, `项目已停用：${project}`);
     if (findJob({ project })) throw new ApiError(409, "该项目已在执行中");
-
     const jobId = `${project}:${Date.now()}`;
-    const job = { jobId, project, apply: applyMode, state: "running", processed: 0, total: 0, summary: "" };
+    const job = { jobId, project, apply: applyMode, state: "running", phase: "scan", processed: 0, total: 0, summary: "" };
     jobs.set(jobId, job);
+    return { job, project: found };
+  };
 
-    void (async () => {
-      try {
-        const credentials = await io.resolveCredentials({ dataDir });
-        const result = await io.syncProject({ project: found, apply: applyMode, credentials, dataDir });
-        job.summary = result.summary;
-        job.processed = result.plan.add.length + result.plan.update.length + result.plan.unchanged.length;
-        job.total = job.processed;
-        job.state = result.failed.length > 0 && applyMode ? "failed" : "succeeded";
-        job.counts = {
-          add: result.plan.add.length,
-          update: result.plan.update.length,
-          unchanged: result.plan.unchanged.length,
-          remoteOnly: result.plan.remoteOnly.length,
-        };
-        if (applyMode && job.state === "succeeded") {
-          const state = await io.readStateFile(dataDir);
-          await io.writeStateFile(recordSuccess(state, { project, at: result.at, counts: job.counts }), dataDir);
-        }
-      } catch (error) {
-        job.state = "failed";
-        job.error = io.safeErrorOf?.(error) ?? (error instanceof Error ? error.message : String(error));
+  /** Run one job to completion. The console and the tool both go through here. */
+  const executeJob = async ({ job, project: found }) => {
+    try {
+      const credentials = await io.resolveCredentials({ dataDir });
+      const result = await io.syncProject({
+        project: found,
+        apply: job.apply,
+        credentials,
+        dataDir,
+        onProgress: ({ phase, processed, total }) => {
+          job.phase = phase;
+          job.processed = processed;
+          job.total = total;
+        },
+      });
+      job.summary = result.summary;
+      job.counts = {
+        add: result.plan.add.length,
+        update: result.plan.update.length,
+        unchanged: result.plan.unchanged.length,
+        remoteOnly: result.plan.remoteOnly.length,
+      };
+      job.state = result.failed.length > 0 && job.apply ? "failed" : "succeeded";
+      if (job.apply && job.state === "succeeded") {
+        const state = await io.readStateFile(dataDir);
+        await io.writeStateFile(recordSuccess(state, { project: job.project, at: result.at, counts: job.counts }), dataDir);
       }
-    })();
+      return result;
+    } catch (error) {
+      job.state = "failed";
+      job.error = io.safeErrorOf(error);
+      throw error;
+    } finally {
+      pruneJobs();
+    }
+  };
 
-    return { jobId, state: "running" };
+  const startRun = async ({ project, apply: applyMode }) => {
+    const config = await io.readConfig(dataDir);
+    if (!config.ok) throw new ApiError(400, config.errors.join("；"));
+    const { job, project: found } = beginJob({ project, apply: applyMode, config });
+    void executeJob({ job, project: found }).catch(() => {});
+    return { jobId: job.jobId, state: "running" };
   };
 
   const api = createConsoleApi({
@@ -101,7 +130,7 @@ export function apply(ctx) {
         await gitlab.listTree({ project: first.gitlab, ref: first.ref });
         return { ok: true };
       } catch (error) {
-        return { ok: false, errors: [io.safeErrorOf?.(error) ?? String(error)] };
+        return { ok: false, errors: [io.safeErrorOf(error) ?? String(error)] };
       }
     },
     checkContext0: async () => {
@@ -114,7 +143,7 @@ export function apply(ctx) {
         await context0.listDocuments({ kbId: first.kbId });
         return { ok: true };
       } catch (error) {
-        return { ok: false, errors: [io.safeErrorOf?.(error) ?? String(error)] };
+        return { ok: false, errors: [io.safeErrorOf(error) ?? String(error)] };
       }
     },
     startRun,
@@ -128,7 +157,17 @@ export function apply(ctx) {
     const runSpecSync = createSpecSyncRunner({
       loadConfig: () => io.readConfig(dataDir),
       resolveCredentials: () => io.resolveCredentials({ dataDir }),
-      syncProject: (options) => io.syncProject({ ...options, dataDir }),
+      // Tool runs share the console's job table, so the per-project mutual
+      // exclusion and the progress view apply to them too.
+      syncProject: async ({ project, apply }) => {
+        const config = await io.readConfig(dataDir);
+        if (!config.ok) throw new ApiError(400, config.errors.join("；"));
+        const { job, project: found } = beginJob({ project: project.name, apply, config });
+        // The caller may override the branch; beginJob re-reads the stored
+        // project, so the override has to be merged back explicitly.
+        const target = project.ref && project.ref !== found.ref ? { ...found, ref: project.ref } : found;
+        return executeJob({ job, project: target });
+      },
       findJob,
       redact: (value) => io.redactText(value),
     });

@@ -35,7 +35,7 @@
 - [x] 5.1 在 `index.js` 用 `ctx.inject(["webServer","connection"])` 注册 `ROUTE = "/dsh-spec-sync/api"`，按路径后缀分派 `get/set/test/run/status/clearCredential`，POST-only 且做 `connection.requestRejection` 校验；`status` 同时接受 `jobId` 与 `project` 两种查询键（按项目名返回该项目当前运行中任务，无则返回 `none`）。验证：`tests/api.test.mjs`（对 `lib/api.js` 纯面）断言 `get` 不返回凭据明文、`set` 校验失败不落盘、按未知 `jobId` 与按无运行项目的 `project` 查询都返回 `none`、按运行中项目名能查到同一任务。
 - [x] 5.2 实现 `lib/api.js` 纯 API 面（操作 get/set/test/run/status/clearCredential），I/O 通过注入。验证：同 5.1 的测试文件全部通过。
 - [x] 5.3 `client.js` 注册控制面组件（项目表格含启用开关、凭据输入、连接自检、执行与进度、定时设置），支持 `locale` 文案；发起执行前需一次显式二次确认，运行中再次提交时展示「已在执行」提示；保存非法 kb_id 或无法解析的目录表达式时就地显示校验错误；页面加载时按项目名查询并恢复运行中任务；宿主未提供 timer 时在定时区标注「当前宿主不支持定时」。验证：`node --check client.js` 通过，源码中出现 `sidebar.panellist`、`main`、`settings.section` 三个座位常量与二次确认分支，并存在按项目名 status 查询的调用。
-- [x] 5.4 实现座位探测与降级：3 秒内探测不到 `sidebar.panellist` 则不注册该项，写一条告警，`settings.section` 与工具照常。验证：`tests/seats.test.mjs` 断言探测失败时返回降级结果且不抛错。
+- [x] 5.4 实现座位降级：三个座位统一走 `seatGuard`，注册失败即降级、`console.warn` 告警、页面标注降级项，`settings.section` 与工具照常。验证：`tests/seats.test.mjs` 断言 `client.js` 除守卫内部外无裸 `inject`、每个座位都经 `seatGuard`、且页面含降级提示。
 
 ## 6. 定时
 

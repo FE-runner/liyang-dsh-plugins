@@ -34,7 +34,13 @@ export function normalizeProject(raw) {
   }
 
   const exclude = raw.exclude === undefined ? [] : raw.exclude;
-  if (!Array.isArray(exclude)) errors.push(`项目 ${name || "(未命名)"} 的 exclude 必须是数组`);
+  if (!Array.isArray(exclude)) {
+    errors.push(`项目 ${name || "(未命名)"} 的 exclude 必须是数组`);
+  } else {
+    for (const pattern of exclude) {
+      if (!isValidPattern(pattern)) errors.push(`无法解析的目录表达式：${String(pattern)}`);
+    }
+  }
 
   const enabled = raw.enabled === undefined ? true : raw.enabled;
   if (typeof enabled !== "boolean") errors.push(`项目 ${name || "(未命名)"} 的 enabled 必须是布尔值`);
