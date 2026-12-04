@@ -46,4 +46,29 @@
 
 ## 实施说明
 
-（待 apply 阶段填写）
+实现结构（与 design 的分层一致）：
+
+- `lib/`：`paths`（匹配与 external_id）、`plan`（四分类）、`report`（摘要/明细/脱敏）、`config`（归一校验）、`api`（控制面纯面）、`tool`（工具主体）、`schedule`（定时判定）、`seats`（座位名与降级守卫）。零 I/O。
+- `io.js`：GitLab（tree/raw、x-next-page 分页）、Context0（documents 分页、multipart 上传）、并发池、退避重试、凭据三级、日志落盘、state/schedule 文件读写、`syncProject` 编排与回读校验。
+- `index.js`：只做接线（工具、前缀路由、定时 tick、job 表）。
+- `client.js`：三个座位（`settings.section` / `sidebar.panellist` / `main`），侧边栏与主区域注册各自 try/catch 降级。
+- `bin/cli.js`：`--project/--ref/--apply/--json/--help`。
+
+实施中的裁决：
+
+- **匹配口径单一化**：`io.js` 起初重复实现了一份 glob→regex，与 `lib/paths.js` 分叉；已改为直接复用 `inScope`，让「校验能过」与「运行时匹配」用同一个函数（D9 的要求）。
+- **工具主体外提**：工具逻辑抽到 `lib/tool.js` 并由 `index.js` 调用，使 `apply:false` 默认、未知/停用项目、并发跳过这些行为可被 `node --test` 直接覆盖，而不是埋在宿主接线里。
+- **定时载体**：`cordis-plugin-timer` 的服务 API 形状未在本机确认，因此实现上用「`ctx.get("timer")` 探测 + Node `setInterval`（`unref`）」，探测不到即禁用并告警；`peerDependencies` 仍按 D7 声明该包。若后续确认其服务接口，可只替换 tick 的注册方式，不影响判定逻辑（`lib/schedule.js` 已与宿主解耦）。
+- **座位降级**：座位名收敛到 `lib/seats.js`，`tests/seats.test.mjs` 额外做一次「`client.js` 是否引用了全部座位」的漂移检查。
+
+已知偏差（如实记录）：
+
+- `@deepseek-ai/dsh-tools` 在本仓库无法解析（仓库不安装 `node_modules`，与既有插件一致），**index 层无法本地单测**；`index.js` / `client.js` / `io.js` / `bin/cli.js` 仅通过 `node --check`。
+- tasks 8.2–8.4 需要「安装到 profile + 提供 GitLab token + 重启宿主」，由用户执行；本阶段未勾选，也未以任何方式代替其结论。
+
+实施验证证据：
+
+- `node --test tests/*.test.mjs`：**91 passed / 0 failed**（覆盖 lib 全部纯逻辑与 io 的注入式 I/O）。
+- `node --check` 全部入口与 lib：通过。
+- `node bin/cli.js --help`：退出码 0，打印用法。
+- `grep -rn "fetch(\|node:fs" lib/`：无输出（`lib/` 保持零 I/O）。

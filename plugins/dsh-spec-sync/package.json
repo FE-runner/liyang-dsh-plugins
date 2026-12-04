@@ -1,0 +1,58 @@
+{
+  "name": "@lyhx/dsh-spec-sync",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Sync repository spec documents into a Context0 knowledge base by content hash, with a built-in console and in-host schedule.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FE-runner/liyang-dsh-plugins.git",
+    "directory": "plugins/dsh-spec-sync"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "context0",
+    "knowledge-base",
+    "openspec",
+    "sync"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "io.js",
+    "lib",
+    "bin",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "assets",
+    "icon.svg",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis-plugin-timer": "*",
+    "@deepseek-ai/dsh-tools": ">=0.2.1-rc.1 <0.3.0-0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    },
+    "manifestVersion": 1
+  }
+}

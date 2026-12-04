@@ -1,0 +1,73 @@
+# dsh-spec-sync
+
+把 GitLab 仓库里的规格文档，按**内容哈希**同步进 Context0 知识库。缺的补、内容不一致的覆盖、一致的跳过；默认只读，不删除任何文档。
+
+## 安装
+
+```sh
+dsh plugin --profile <name> add @lyhx/dsh-spec-sync
+# 或从本仓库目录安装
+dsh plugin --profile <name> add ./plugins/dsh-spec-sync
+```
+
+安装后需重启宿主；重启后应能看到：
+
+- 工具 `spec_sync`
+- 设置页中的「规格同步」分区
+- 侧边栏中的「规格同步」入口（宿主未提供该座位时仅设置页可用）
+
+## 用法
+
+工具（会话内）：
+
+```
+spec_sync({ project?: "skills-market", apply?: false, ref?: "master" })
+```
+
+命令行（可接外部定时器）：
+
+```sh
+node bin/cli.js --project skills-market            # 只读试运行
+node bin/cli.js --project skills-market --apply    # 真正写入
+node bin/cli.js --all --json                       # 全部项目，结构化输出
+```
+
+控制面里也可以试运行、执行并看进度，执行前需要二次确认。
+
+## 默认口径
+
+| 项 | 默认 | 可改 |
+| --- | --- | --- |
+| 同步目录 | `openspec/specs/**` | 每项目 `include` 可追加目录 |
+| 分支 | `master` | 每项目 `ref` |
+| 目标库 | 每项目 `kb_id` | 是 |
+| 排除 | `openspec/changes/**` 与 `**/archive/**` | 恒排除 |
+
+## 数据与凭据
+
+所有用户数据都在插件数据目录下，**不在 git 工作区**：
+
+```
+$DSH_HOME/dsh-spec-sync/
+├── projects.json        项目配置（控制面可读写回显）
+├── credentials.json     GitLab Token 与 Context0 Key，权限 0600
+├── schedule.json        定时设置
+├── state.json           每个项目的上次成功执行与最近计数
+└── logs/<时间戳>.jsonl   运行明细（已脱敏）
+```
+
+**dry-run 是默认行为**：任何入口在不显式要求执行时都不会写知识库。
+
+**密钥只写不回显**：控制面保存后只显示「已配置」，任何响应、日志与报告都不含明文；`credentials.json` 权限为 `0600`。凭据解析顺序为「凭据文件 → 环境变量（`SPEC_SYNC_GITLAB_TOKEN` / `SPEC_SYNC_CONTEXT0_KEY`）→ 宿主凭据服务」，三处都没有时立即失败。
+
+## 不做什么
+
+不自动删除知识库文档；不做项目自动发现；不看 `master`/`main` 以外的分支（需显式配置）；不上传 `changes/**` 与 `archive/**`；不做系统级定时器（宿主未运行即不执行、也不补历史）；页面不支持 cron 表达式。
+
+## 开发
+
+```sh
+cd plugins/dsh-spec-sync && npm test
+```
+
+测试用 `node --test`，覆盖 `lib/` 的纯逻辑与 `io.js` 的注入式 I/O。

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" role="img" aria-label="Spec Sync">
+  <rect x="2" y="2" width="32" height="32" rx="8" fill="#1f6f8b"/>
+  <path d="M11 14.5a7.5 7.5 0 0 1 12.8-3.4" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M24.4 8.2v4.6h-4.6" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M25 21.5a7.5 7.5 0 0 1-12.8 3.4" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M11.6 27.8v-4.6h4.6" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="15.4" y="15.2" width="5.2" height="6.6" rx="1.2" fill="#ffffff" fill-opacity="0.9"/>
+</svg>

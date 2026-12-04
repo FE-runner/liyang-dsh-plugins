@@ -1,0 +1,10 @@
+# Bundle patch for dsh-spec-sync.
+#
+# The row mounts the Host half: the spec_sync tool, the console route and the
+# in-host schedule. User-editable state is NOT read from this row's `config`:
+# projects, credentials, schedule settings and run state live under
+# $DSH_HOME/dsh-spec-sync/ so they survive plugin upgrades.
+- insert:
+    - id: dsh-spec-sync
+      name: '@lyhx/dsh-spec-sync'
+      config: {}
