@@ -1,6 +1,6 @@
 # dsh-spec-sync
 
-把 GitLab 仓库里的规格文档，按**内容哈希**同步进 Context0 知识库。缺的补、内容不一致的覆盖、一致的跳过；默认只读，不删除任何文档。
+把 GitLab 仓库里的规格文档，按**内容哈希**同步进 Context0 知识库和/或飞书知识库（Wiki）。缺的补、内容不一致的覆盖、一致的跳过；默认只读，不删除任何文档。
 
 ## 安装
 
@@ -20,15 +20,16 @@ dsh plugin --profile <name> add ./plugins/dsh-spec-sync
 工具（会话内）：
 
 ```
-spec_sync({ project?: "skills-market", apply?: false, ref?: "master" })
+spec_sync({ project?: "skills-market", apply?: false, ref?: "master", target?: "all" })
 ```
 
 命令行（可接外部定时器）：
 
 ```sh
-node bin/cli.js --project skills-market            # 只读试运行
-node bin/cli.js --project skills-market --apply    # 真正写入
-node bin/cli.js --json                             # 全部启用项目，结构化输出
+node bin/cli.js --project skills-market                 # 只读试运行
+node bin/cli.js --project skills-market --apply         # 真正写入（按项目配置双写或单写）
+node bin/cli.js --project skills-market --target feishu # 仅同步飞书 Wiki
+node bin/cli.js --json                                  # 全部启用项目，结构化输出
 ```
 
 设置页「规格同步」里可以直接配置、试运行、执行并看进度；执行前需要二次确认。
@@ -41,7 +42,7 @@ node bin/cli.js --json                             # 全部启用项目，结构
 | 项目名称 | GitLab 路径最后一段 | 每项目 `name` |
 | 同步目录 | `openspec/specs/**` | 每项目 `include` 可多选或追加目录 |
 | 分支 | `master` | 每项目 `ref` |
-| 目标库 | 每项目 `kb_id` | 是 |
+| 目标库 | 每项目 `kb_id`（Context0）与/或 `feishu`（`space_id` + `parent_node_token`） | 至少配一个；两者都配即双写 |
 | 排除 | `openspec/changes/**` 与 `**/archive/**` | 恒排除 |
 
 GitLab 路径填完整 URL 时，API 根按该主机 `/api/v4` 推导，自建 GitLab（如 `http://git.domob-inc.cn/...`）不需要另配地址。名称随路径自动填最后一段，可手改。
@@ -53,15 +54,16 @@ GitLab 路径填完整 URL 时，API 根按该主机 `/api/v4` 推导，自建 G
 ```
 $DSH_HOME/dsh-spec-sync/
 ├── projects.json        项目配置（控制面可读写回显）
-├── credentials.json     GitLab Token 与 Context0 Key，权限 0600
+├── credentials.json     GitLab Token、Context0 Key 与飞书 App 凭据，权限 0600
 ├── schedule.json        定时设置
 ├── state.json           每个项目的上次成功执行与最近计数
+├── feishu-state.json    飞书 Wiki 节点映射与内容哈希（用于增量对比与原地覆盖）
 └── logs/<时间戳>.jsonl   运行明细（已脱敏）
 ```
 
 **dry-run 是默认行为**：任何入口在不显式要求执行时都不会写知识库。
 
-**密钥只写不回显**：控制面保存后只显示「已配置」，任何响应、日志与报告都不含明文；`credentials.json` 权限为 `0600`。凭据解析顺序为「凭据文件 → 环境变量（`SPEC_SYNC_GITLAB_TOKEN` / `SPEC_SYNC_CONTEXT0_KEY`）→ 宿主凭据服务」，三处都没有时立即失败。
+**密钥只写不回显**：控制面保存后只显示「已配置」，任何响应、日志与报告都不含明文；`credentials.json` 权限为 `0600`。凭据解析顺序为「凭据文件 → 环境变量（`SPEC_SYNC_GITLAB_TOKEN` / `SPEC_SYNC_CONTEXT0_KEY` / `SPEC_SYNC_FEISHU_APP_ID` / `SPEC_SYNC_FEISHU_APP_SECRET`）→ 宿主凭据服务」，缺失所需凭据时立即失败。飞书自建应用需开通 `wiki:wiki`、`docx:document`、`docx:document.block:convert` 权限并加入目标知识空间成员。
 
 ## 不做什么
 
