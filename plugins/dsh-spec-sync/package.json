@@ -1,6 +1,6 @@
 {
   "name": "@lyhx/dsh-spec-sync",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Sync repository spec documents into a Context0 knowledge base by content hash, with a built-in console and in-host schedule.",
   "license": "MIT",
