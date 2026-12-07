@@ -1,8 +1,8 @@
 {
   "name": "@lyhx/dsh-spec-sync",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "type": "module",
-  "description": "Sync repository spec documents into a Context0 knowledge base by content hash, with a built-in console and in-host schedule.",
+  "description": "Sync repository spec documents into Context0 and/or Feishu Wiki by content hash, with a built-in console and in-host schedule.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -13,6 +13,8 @@
     "dsh",
     "dsh-plugin",
     "context0",
+    "feishu",
+    "wiki",
     "knowledge-base",
     "openspec",
     "sync"
