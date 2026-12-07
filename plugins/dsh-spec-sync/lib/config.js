@@ -133,6 +133,21 @@ export function toDisk(config) {
   };
 }
 
+/** Extract a Feishu Wiki node_token from a full Wiki URL or a bare token. */
+export function parseFeishuWikiToken(input) {
+  const raw = typeof input === "string" ? input.trim() : "";
+  if (raw === "") return null;
+  try {
+    const url = new URL(raw);
+    const match = url.pathname.match(/\/wiki\/([A-Za-z0-9_-]+)/);
+    if (match) return match[1];
+  } catch {
+    // Not a URL; fall through to bare token check.
+  }
+  if (/^[A-Za-z0-9_-]{8,}$/.test(raw)) return raw;
+  return null;
+}
+
 /** Targets configured for one normalised project. */
 export function projectTargets(project) {
   const targets = [];

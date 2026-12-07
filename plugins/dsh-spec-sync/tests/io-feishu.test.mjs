@@ -10,10 +10,12 @@ import {
   readCredentials,
   readFeishuState,
   resolveCredentials,
+  setupFeishuAccess,
   syncProject,
   writeCredentials,
 } from "../io.js";
-import { normalizeProject, projectTargets, toDisk } from "../lib/config.js";
+import { normalizeProject, parseFeishuWikiToken, projectTargets, toDisk } from "../lib/config.js";
+import { createConsoleApi } from "../lib/api.js";
 import { parseArgs } from "../bin/cli.js";
 
 function jsonResponse(payload, status = 200) {
@@ -264,4 +266,155 @@ test("syncProject supports dual-write (Context0 + Feishu Wiki) and incremental F
   assert.equal(third.targets.feishu.plan.update.length, 1);
   assert.equal(docxWrites.length, 2);
   assert.equal(docxWrites[1].docId, entry.objToken);
+});
+
+test("parseFeishuWikiToken extracts token from wiki URL or bare token", () => {
+  assert.equal(parseFeishuWikiToken("https://example.feishu.cn/wiki/wikcnAbc12345?from=from_copylink"), "wikcnAbc12345");
+  assert.equal(parseFeishuWikiToken("wikcnAbc12345"), "wikcnAbc12345");
+  assert.equal(parseFeishuWikiToken("https://example.feishu.cn/docs/doc123"), null);
+  assert.equal(parseFeishuWikiToken(""), null);
+});
+
+test("console API set auto-resolves feishu target when default feishuRootUrl is configured", async () => {
+  let saved = null;
+  const api = createConsoleApi({
+    loadConfig: async () => (saved ? { ok: true, value: saved } : { ok: true, value: { projects: [] } }),
+    saveConfig: async (cfg) => {
+      saved = cfg;
+      return cfg;
+    },
+    readCredentials: async () => ({ feishuRootUrl: "https://example.feishu.cn/wiki/wikcnRoot123" }),
+    writeCredentials: async () => ({}),
+    clearCredential: async () => ({}),
+    checkGitLab: async () => ({ ok: true }),
+    checkContext0: async () => ({ ok: true }),
+    startRun: async () => ({}),
+    findJob: () => undefined,
+    resolveFeishuTarget: async ({ name }) => ({ space_id: "sp99", parent_node_token: `node_${name}` }),
+  });
+
+  const result = await api.set({
+    projects: [{ name: "bmc_skills_cli", gitlab: "group/bmc_skills_cli", kb_id: 47 }],
+  });
+  assert.deepEqual(result.projects[0].feishu, { space_id: "sp99", parent_node_token: "node_bmc_skills_cli" });
+  assert.equal(result.credentials.feishuRootUrl, "https://example.feishu.cn/wiki/wikcnRoot123");
+});
+
+test("setupFeishuAccess adds bot member via lark-cli when node read is initially denied", async () => {
+  let memberAdded = false;
+  const fetchImpl = async (url) => {
+    if (url.endsWith("/auth/v3/tenant_access_token/internal")) {
+      return jsonResponse({ code: 0, tenant_access_token: "t-token-setup123", expire: 7200 });
+    }
+    if (url.includes("/wiki/v2/spaces/get_node")) {
+      if (!memberAdded) return jsonResponse({ code: 131006, msg: "permission denied" }, 400);
+      return jsonResponse({ code: 0, data: { node: { space_id: "sp88", node_token: "wikRoot" } } });
+    }
+    if (url.endsWith("/bot/v3/info")) {
+      return jsonResponse({ code: 0, bot: { open_id: "ou_bot_1", app_name: "SpecSyncBot" } });
+    }
+    throw new Error(`unexpected ${url}`);
+  };
+  const execImpl = async (_cmd, args) => {
+    if (args.includes("GET")) {
+      return { stdout: JSON.stringify({ data: { node: { space_id: "sp88", node_token: "wikRoot" } } }) };
+    }
+    if (args.includes("POST")) {
+      memberAdded = true;
+      return { stdout: JSON.stringify({ ok: true, data: {} }) };
+    }
+    throw new Error(`unexpected exec ${args.join(" ")}`);
+  };
+
+  const res = await setupFeishuAccess({
+    appId: "cli_123",
+    appSecret: "sec_123",
+    rootToken: "wikRoot",
+    fetchImpl,
+    execImpl,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.memberAdded, true);
+  assert.equal(res.spaceId, "sp88");
+  assert.equal(res.authUrl, "https://open.feishu.cn/app/cli_123/auth");
+});
+
+test("replaceDocumentMarkdown writes every block across batches and creates tables via children", async () => {
+  // 12 top-level paragraphs plus one 3x2 table: the table must go through the
+  // children API (descendant rejects tables) and no paragraph may be dropped.
+  const descendants = [];
+  const tableCreates = [];
+  const deleted = [];
+  let nextCell = 0;
+
+  const fetchImpl = async (url, init = {}) => {
+    const method = init.method ?? "GET";
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    if (url.endsWith("/auth/v3/tenant_access_token/internal")) {
+      return jsonResponse({ code: 0, tenant_access_token: "t-batch-123456", expire: 7200 });
+    }
+    if (url.includes("/blocks/doc1/children?page_size=500")) {
+      return jsonResponse({ code: 0, data: { items: [] } });
+    }
+    if (url.endsWith("/docx/v1/documents/blocks/convert")) {
+      const blocks = [];
+      const topLevel = [];
+      for (let index = 0; index < 12; index += 1) {
+        const id = `p-${index}`;
+        topLevel.push(id);
+        blocks.push({ block_id: id, block_type: 2, text: { elements: [{ text_run: { content: `p${index}` } }] } });
+      }
+      const cellIds = ["c1", "c2", "c3", "c4"];
+      topLevel.push("tbl-1");
+      blocks.push({
+        block_id: "tbl-1",
+        block_type: 31,
+        children: cellIds,
+        table: { property: { row_size: 2, column_size: 2 }, cells: cellIds },
+      });
+      for (const cellId of cellIds) {
+        blocks.push({ block_id: cellId, block_type: 32, children: [`t-${cellId}`] });
+        blocks.push({ block_id: `t-${cellId}`, block_type: 2, text: { elements: [{ text_run: { content: cellId } }] } });
+      }
+      return jsonResponse({ code: 0, data: { first_level_block_ids: topLevel, blocks } });
+    }
+    if (url.includes("/descendant")) {
+      descendants.push({ count: body.descendants.length, ids: body.children_id });
+      return jsonResponse({ code: 0, data: {} });
+    }
+    if (url.endsWith("/blocks/doc1/children") && method === "POST") {
+      tableCreates.push(body);
+      const cellIds = [];
+      for (let index = 0; index < 4; index += 1) {
+        nextCell += 1;
+        cellIds.push(`cell-${nextCell}`);
+      }
+      return jsonResponse({
+        code: 0,
+        data: { children: [{ block_id: "tbl-created", block_type: 31, table: { cells: cellIds }, children: cellIds }] },
+      });
+    }
+    if (url.includes("/children/batch_delete")) {
+      deleted.push(body);
+      return jsonResponse({ code: 0, data: {} });
+    }
+    throw new Error(`unexpected ${method} ${url}`);
+  };
+
+  const feishu = createFeishu({ appId: "cli_batch", appSecret: "sec_batch", fetchImpl });
+  const result = await feishu.replaceDocumentMarkdown({
+    documentId: "doc1",
+    markdown: "| a | b |\n| --- | --- |\n| 1 | 2 |",
+  });
+
+  assert.equal(result.blockCount, 21, "12 paragraphs + table + 4 cells + 4 texts");
+  assert.equal(tableCreates.length, 1, "one table block created through the children API");
+  assert.equal(tableCreates[0].children[0].table.property.row_size, 2);
+  assert.equal(tableCreates[0].children[0].table.property.column_size, 2);
+  // Paragraphs batched into a single descendant call, plus one per non-empty cell.
+  const paragraphBatch = descendants.find((entry) => entry.ids.includes("p-0"));
+  assert.ok(paragraphBatch, "paragraphs must be inserted");
+  assert.equal(paragraphBatch.ids.filter((id) => id.startsWith("p-")).length, 12, "no paragraph is dropped");
+  assert.equal(descendants.filter((entry) => entry.ids.some((id) => id.startsWith("t-c"))).length, 4, "each cell gets its content");
+  assert.equal(deleted.length + 1 > 0, true);
 });

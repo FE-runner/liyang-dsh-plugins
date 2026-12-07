@@ -1,6 +1,6 @@
 {
   "title": "规格同步",
-  "subtitle": "把仓库里的规格文档按内容哈希同步到 Context0 知识库",
+  "subtitle": "把仓库里的规格文档按内容哈希同步到 Context0 知识库与/或飞书 Wiki",
   "projects": "项目",
   "addProject": "添加项目",
   "removeProject": "删除",
@@ -38,5 +38,7 @@
   "succeeded": "成功",
   "cancelled": "已取消",
   "notFound": "任务不存在",
-  "none": "无"
+  "none": "无",
+  "feishuAppId": "飞书 App ID",
+  "feishuRootUrl": "默认飞书 Wiki 根链接"
 }

@@ -49,6 +49,8 @@ export function createConsoleApi({
   saveSchedule,
   timerAvailable,
   resolveKnowledgeBase,
+  resolveFeishuTarget,
+  setupFeishu,
 }) {
   return {
     async get() {
@@ -64,6 +66,7 @@ export function createConsoleApi({
           endpoint: credentials.endpoint ?? "",
           feishuAppIdConfigured: Boolean(credentials.feishuAppId),
           feishuAppSecretConfigured: Boolean(credentials.feishuAppSecret),
+          feishuRootUrl: credentials.feishuRootUrl ?? "",
         },
         schedule: { ...DEFAULT_SCHEDULE, ...schedule },
         timerAvailable: timerAvailable ? timerAvailable() : false,
@@ -78,6 +81,8 @@ export function createConsoleApi({
 
       if (patch.projects !== undefined) {
         if (!Array.isArray(patch.projects)) throw new ApiError(400, "projects 必须是数组");
+        const creds = await readCredentials();
+        const hasDefaultFeishuRoot = Boolean(creds?.feishuRootUrl && creds.feishuRootUrl.trim() !== "");
         const prepared = [];
         for (const entry of patch.projects) {
           if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
@@ -85,6 +90,7 @@ export function createConsoleApi({
             continue;
           }
           const next = { ...entry };
+          delete next.feishuEnabled;
           const hasKbId = Number.isInteger(next.kb_id) && next.kb_id > 0;
           const hasFeishu = Boolean(
             next.feishu &&
@@ -94,7 +100,29 @@ export function createConsoleApi({
               typeof next.feishu.parent_node_token === "string" &&
               next.feishu.parent_node_token.trim() !== "",
           );
-          if (!hasKbId && !hasFeishu && typeof resolveKnowledgeBase === "function") {
+          if (hasDefaultFeishuRoot && !hasFeishu && typeof resolveFeishuTarget === "function") {
+            const name = typeof next.name === "string" ? next.name.trim() : "";
+            if (name !== "") {
+              try {
+                const resolved = await resolveFeishuTarget({ name, create: true });
+                next.feishu = {
+                  space_id: resolved.space_id,
+                  parent_node_token: resolved.parent_node_token,
+                };
+              } catch (error) {
+                throw asClientError(error);
+              }
+            }
+          }
+          const finalHasFeishu = Boolean(
+            next.feishu &&
+              typeof next.feishu === "object" &&
+              typeof next.feishu.space_id === "string" &&
+              next.feishu.space_id.trim() !== "" &&
+              typeof next.feishu.parent_node_token === "string" &&
+              next.feishu.parent_node_token.trim() !== "",
+          );
+          if (!hasKbId && !finalHasFeishu && typeof resolveKnowledgeBase === "function") {
             const name = typeof next.name === "string" ? next.name.trim() : "";
             if (name !== "") {
               try {
@@ -186,6 +214,13 @@ export function createConsoleApi({
       const patch = body ?? {};
       try {
         await writeCredentials(patch);
+        if (patch.feishuRootUrl === "") {
+          const loaded = await loadConfig();
+          if (loaded.ok && loaded.value.projects.some((p) => p.feishu && p.kbId)) {
+            const cleaned = loaded.value.projects.map((p) => (p.kbId ? { ...p, feishu: undefined } : p));
+            await saveConfig({ projects: cleaned });
+          }
+        }
       } catch (error) {
         throw asClientError(error);
       }
@@ -202,6 +237,17 @@ export function createConsoleApi({
       }
       try {
         return await resolveKnowledgeBase({ name, create, description });
+      } catch (error) {
+        throw asClientError(error);
+      }
+    },
+
+    async setupFeishu(body) {
+      if (typeof setupFeishu !== "function") {
+        throw new ApiError(501, "当前宿主不支持飞书一键授权");
+      }
+      try {
+        return await setupFeishu({ rootUrl: typeof body?.rootUrl === "string" ? body.rootUrl.trim() : "" });
       } catch (error) {
         throw asClientError(error);
       }

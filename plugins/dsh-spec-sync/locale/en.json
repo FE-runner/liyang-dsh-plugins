@@ -1,6 +1,6 @@
 {
   "title": "Spec Sync",
-  "subtitle": "Sync repository spec documents into a Context0 knowledge base by content hash",
+  "subtitle": "Sync repository spec documents into Context0 and/or Feishu Wiki by content hash",
   "projects": "Projects",
   "addProject": "Add project",
   "removeProject": "Remove",
@@ -38,5 +38,7 @@
   "succeeded": "succeeded",
   "cancelled": "cancelled",
   "notFound": "Job not found",
-  "none": "none"
+  "none": "none",
+  "feishuAppId": "Feishu App ID",
+  "feishuRootUrl": "Default Feishu Wiki root link"
 }
