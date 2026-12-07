@@ -14,7 +14,6 @@ dsh plugin --profile <name> add ./plugins/dsh-spec-sync
 
 - 工具 `spec_sync`
 - 设置页中的「规格同步」分区
-- 侧边栏中的「规格同步」入口（宿主未提供该座位时仅设置页可用）
 
 ## 用法
 
@@ -32,16 +31,20 @@ node bin/cli.js --project skills-market --apply    # 真正写入
 node bin/cli.js --json                             # 全部启用项目，结构化输出
 ```
 
-控制面里也可以试运行、执行并看进度，执行前需要二次确认。
+设置页「规格同步」里可以直接配置、试运行、执行并看进度；执行前需要二次确认。
 
 ## 默认口径
 
 | 项 | 默认 | 可改 |
 | --- | --- | --- |
-| 同步目录 | `openspec/specs/**` | 每项目 `include` 可追加目录 |
+| GitLab 路径 | 无（必填） | 每项目 `gitlab`；可填完整 `http(s)://host/group/repo.git` 或 `group/repo` |
+| 项目名称 | GitLab 路径最后一段 | 每项目 `name` |
+| 同步目录 | `openspec/specs/**` | 每项目 `include` 可多选或追加目录 |
 | 分支 | `master` | 每项目 `ref` |
 | 目标库 | 每项目 `kb_id` | 是 |
 | 排除 | `openspec/changes/**` 与 `**/archive/**` | 恒排除 |
+
+GitLab 路径填完整 URL 时，API 根按该主机 `/api/v4` 推导，自建 GitLab（如 `http://git.domob-inc.cn/...`）不需要另配地址。名称随路径自动填最后一段，可手改。
 
 ## 数据与凭据
 

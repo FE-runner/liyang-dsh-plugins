@@ -21,6 +21,7 @@
 | 位置 | 职责 | 是否碰 I/O |
 | --- | --- | --- |
 | `lib/paths.js` | 路径匹配、`external_id`、`folder_path` | 否 |
+| `lib/gitlab.js` | GitLab 地址解析：API 根、项目路径、默认名称 | 否 |
 | `lib/plan.js` | 四分类判定 | 否 |
 | `lib/report.js` | 摘要与 JSON Lines 明细、脱敏 | 否 |
 | `lib/config.js` | 配置归一与校验 | 否 |
@@ -32,6 +33,15 @@
 
 四个入口（工具 / 页面 / 定时 / 命令行）共用同一份 `io.js` 与 `lib/`，因此报告数字必须一致。
 
+## GitLab 地址
+
+`project.gitlab` 支持两种写法：
+
+- 完整 URL：`http(s)://host/group/repo.git`
+- 仓路径：`group/repo`
+
+解析规则：API 根取 `<protocol>//<host>/api/v4`；项目路径去掉首尾 `/` 与结尾 `.git`；默认名称取路径最后一段。因此自建 GitLab 直接填完整 URL 即可，不需要另配 GitLab 地址。若 GitLab 挂在子路径（如 `https://host/gitlab/...`），API 根仍按主机根推导，需要改这段规则。
+
 ## 定时
 
 宿主内 tick（默认每小时）检查每个启用项目：距该项目的「上次成功执行」超过间隔（默认 24 小时）且当前无运行中任务时，触发一次 `apply=true` 执行。
@@ -42,7 +52,11 @@
 
 ## 座位
 
-控制面通过 `client.js` 贡献三个座位：`sidebar.panellist`（侧边栏入口）、`main`（主区域页面）、`settings.section`（设置页分区）。座位注册统一走 `seatGuard`：注册失败即降级、`console.warn` 留告警、并在页面顶部标注哪些座位不可用——不假设宿主一定提供侧边栏。
+`client.js` 只贡献一个座位：`settings.section`（设置页分区）。注册走 `seatGuard`（注册失败即降级、`console.warn` 留告警、页面顶部标注不可用座位）。配置、试运行、执行与定时都在这一个控制面里，不再贡献侧栏入口或主区域面板，避免同一份配置出现多个入口。
+
+| 座位 | 形态 | 作用 |
+| --- | --- | --- |
+| `settings.section` | 设置页分区 | 配置、试运行、执行与定时控制面 |
 
 ## 已知边界
 
