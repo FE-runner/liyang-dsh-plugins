@@ -18,8 +18,32 @@ export function normalizeProject(raw) {
   const gitlab = typeof raw.gitlab === "string" ? raw.gitlab.trim() : "";
   if (gitlab === "") errors.push(`项目 ${name || "(未命名)"} 缺少 GitLab 路径`);
 
-  const kbId = raw.kb_id;
-  if (!Number.isInteger(kbId) || kbId <= 0) errors.push(`项目 ${name || "(未命名)"} 的 kb_id 必须是正整数`);
+  const hasKbId = raw.kb_id !== undefined && raw.kb_id !== null && raw.kb_id !== "";
+  const kbId = hasKbId ? raw.kb_id : null;
+  if (hasKbId && (!Number.isInteger(kbId) || kbId <= 0)) {
+    errors.push(`项目 ${name || "(未命名)"} 的 kb_id 必须是正整数`);
+  }
+
+  let feishu = null;
+  if (raw.feishu !== undefined && raw.feishu !== null) {
+    if (typeof raw.feishu !== "object" || Array.isArray(raw.feishu)) {
+      errors.push(`项目 ${name || "(未命名)"} 的 feishu 必须是对象`);
+    } else {
+      const spaceId = typeof raw.feishu.space_id === "string" ? raw.feishu.space_id.trim() : "";
+      const parentNodeToken = typeof raw.feishu.parent_node_token === "string" ? raw.feishu.parent_node_token.trim() : "";
+      if (spaceId !== "" || parentNodeToken !== "") {
+        if (spaceId === "") errors.push(`项目 ${name || "(未命名)"} 的 feishu.space_id 不能为空`);
+        if (parentNodeToken === "") errors.push(`项目 ${name || "(未命名)"} 的 feishu.parent_node_token 不能为空`);
+        if (spaceId !== "" && parentNodeToken !== "") feishu = { spaceId, parentNodeToken };
+      }
+    }
+  }
+
+  if (!hasKbId && !feishu && (raw.feishu === undefined || raw.feishu === null)) {
+    errors.push(`项目 ${name || "(未命名)"} 的 kb_id 必须是正整数`);
+  } else if (!hasKbId && !feishu) {
+    errors.push(`项目 ${name || "(未命名)"} 至少需要配置 kb_id 或 feishu 目标`);
+  }
 
   const ref = typeof raw.ref === "string" && raw.ref.trim() !== "" ? raw.ref.trim() : DEFAULT_REF;
   if (typeof raw.ref === "string" && raw.ref.trim() === "") errors.push(`项目 ${name || "(未命名)"} 的分支不能为空`);
@@ -49,7 +73,16 @@ export function normalizeProject(raw) {
 
   return {
     ok: true,
-    value: { name, gitlab, kbId, ref, include: [...include], exclude: [...(exclude ?? [])], enabled },
+    value: {
+      name,
+      gitlab,
+      kbId,
+      ...(feishu ? { feishu } : {}),
+      ref,
+      include: [...include],
+      exclude: [...(exclude ?? [])],
+      enabled,
+    },
   };
 }
 
@@ -79,19 +112,33 @@ export function normalizeConfig(raw) {
   return { ok: true, value: { projects } };
 }
 
-/** Serialise back to the on-disk shape (kb_id stays snake_case). */
+/** Serialise back to the on-disk shape (kb_id and feishu fields stay snake_case). */
 export function toDisk(config) {
   return {
-    projects: (config?.projects ?? []).map((project) => ({
-      name: project.name,
-      gitlab: project.gitlab,
-      kb_id: project.kbId,
-      ref: project.ref,
-      include: project.include,
-      exclude: project.exclude,
-      enabled: project.enabled,
-    })),
+    projects: (config?.projects ?? []).map((project) => {
+      const entry = {
+        name: project.name,
+        gitlab: project.gitlab,
+        ...(project.kbId ? { kb_id: project.kbId } : {}),
+        ...(project.feishu
+          ? { feishu: { space_id: project.feishu.spaceId, parent_node_token: project.feishu.parentNodeToken } }
+          : {}),
+        ref: project.ref,
+        include: project.include,
+        exclude: project.exclude,
+        enabled: project.enabled,
+      };
+      return entry;
+    }),
   };
+}
+
+/** Targets configured for one normalised project. */
+export function projectTargets(project) {
+  const targets = [];
+  if (Number.isInteger(project?.kbId) && project.kbId > 0) targets.push("context0");
+  if (project?.feishu?.spaceId && project?.feishu?.parentNodeToken) targets.push("feishu");
+  return targets;
 }
 
 /** Find a project by name; disabled projects are still returned, callers decide. */

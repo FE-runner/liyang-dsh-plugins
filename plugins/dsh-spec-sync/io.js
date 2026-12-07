@@ -5,7 +5,7 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { normalizeConfig, toDisk } from "./lib/config.js";
+import { normalizeConfig, projectTargets, toDisk } from "./lib/config.js";
 import { DEFAULT_API_BASE, parseGitLabProject } from "./lib/gitlab.js";
 import { folderPathOf, inScope, scopeOfProject, titleOf } from "./lib/paths.js";
 import { planSync } from "./lib/plan.js";
@@ -264,6 +264,176 @@ export function createContext0({ endpoint, key, fetchImpl = globalThis.fetch, sl
   };
 }
 
+export const DEFAULT_FEISHU_API_BASE = "https://open.feishu.cn/open-apis";
+
+/** Feishu Open API client for Wiki space + Docx synchronization (app_id/app_secret). */
+export function createFeishu({
+  appId,
+  appSecret,
+  apiBase = DEFAULT_FEISHU_API_BASE,
+  fetchImpl = globalThis.fetch,
+  sleep,
+} = {}) {
+  let cachedToken = null;
+  let expiresAt = 0;
+
+  async function getToken() {
+    if (cachedToken && Date.now() < expiresAt) return cachedToken;
+    const response = await requestWithRetry({
+      fetchImpl,
+      url: `${apiBase}/auth/v3/tenant_access_token/internal`,
+      init: {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
+      },
+      sleep,
+    });
+    const body = await response.json().catch(() => ({}));
+    if (body?.code !== 0 || !body?.tenant_access_token) {
+      throw new SyncError(`飞书鉴权失败：${body?.msg ?? "未知错误"}`, { code: "feishu-auth" });
+    }
+    cachedToken = body.tenant_access_token;
+    const expireSeconds = Number(body.expire ?? 7200);
+    expiresAt = Date.now() + Math.max(60, expireSeconds - 300) * 1000;
+    return cachedToken;
+  }
+
+  async function call(path, init = {}) {
+    const token = await getToken();
+    const response = await requestWithRetry({
+      fetchImpl,
+      url: `${apiBase}${path}`,
+      init: {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(init.headers ?? {}),
+        },
+      },
+      sleep,
+    });
+    const body = await response.json().catch(() => ({}));
+    if (body?.code !== undefined && body.code !== 0) {
+      throw new SyncError(`飞书接口失败（${body.code}）：${body.msg ?? "未知错误"}`, { code: "feishu-api" });
+    }
+    return body.data ?? {};
+  }
+
+  return {
+    /** List direct child wiki nodes under parentNodeToken, all pages merged. */
+    async listWikiNodes({ spaceId, parentNodeToken }) {
+      const items = [];
+      let pageToken = "";
+      for (;;) {
+        const query = new URLSearchParams({ page_size: "50" });
+        if (parentNodeToken) query.set("parent_node_token", parentNodeToken);
+        if (pageToken) query.set("page_token", pageToken);
+        const data = await call(`/wiki/v2/spaces/${encodeURIComponent(spaceId)}/nodes?${query.toString()}`);
+        for (const item of data.items ?? []) {
+          items.push({
+            nodeToken: item.node_token,
+            objToken: item.obj_token,
+            objType: item.obj_type,
+            title: String(item.title ?? ""),
+            hasChild: Boolean(item.has_child),
+          });
+        }
+        if (!data.has_more || !data.page_token) break;
+        pageToken = data.page_token;
+      }
+      return items;
+    },
+
+    /** Create a docx node under parentNodeToken in the given wiki space. */
+    async createWikiNode({ spaceId, parentNodeToken, title }) {
+      const data = await call(`/wiki/v2/spaces/${encodeURIComponent(spaceId)}/nodes`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          obj_type: "docx",
+          parent_node_token: parentNodeToken,
+          node_type: "origin",
+          title,
+        }),
+      });
+      const node = data.node ?? {};
+      if (!node.node_token || !node.obj_token) {
+        throw new SyncError("创建飞书知识库节点失败：缺少 node_token 或 obj_token", { code: "feishu-node" });
+      }
+      return {
+        nodeToken: node.node_token,
+        objToken: node.obj_token,
+        objType: node.obj_type ?? "docx",
+        title: String(node.title ?? title),
+      };
+    },
+
+    /** Fetch metadata of one wiki node; returns null when not found / deleted. */
+    async getWikiNode({ token }) {
+      try {
+        const data = await call(`/wiki/v2/spaces/get_node?token=${encodeURIComponent(token)}`);
+        const node = data.node;
+        if (!node?.node_token) return null;
+        return {
+          nodeToken: node.node_token,
+          objToken: node.obj_token,
+          objType: node.obj_type,
+          title: String(node.title ?? ""),
+        };
+      } catch {
+        return null;
+      }
+    },
+
+    /** Convert markdown text to Feishu docx blocks via official convert API. */
+    async convertMarkdown(markdown) {
+      const data = await call("/docx/v1/documents/blocks/convert", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content_type: "markdown", content: markdown }),
+      });
+      return {
+        firstLevelBlockIds: data.first_level_block_ids ?? [],
+        blocks: data.blocks ?? [],
+      };
+    },
+
+    /** Replace the body of an existing docx document with converted markdown blocks. */
+    async replaceDocumentMarkdown({ documentId, markdown }) {
+      const docPath = `/docx/v1/documents/${encodeURIComponent(documentId)}`;
+      const existing = await call(`${docPath}/blocks/${encodeURIComponent(documentId)}/children?page_size=500`);
+      const childCount = (existing.items ?? []).length;
+      if (childCount > 0) {
+        await call(`${docPath}/blocks/${encodeURIComponent(documentId)}/children/batch_delete`, {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ start_index: 0, end_index: childCount }),
+        });
+      }
+
+      const trimmed = String(markdown ?? "");
+      if (trimmed.trim() === "") return { blockCount: 0 };
+
+      const converted = await this.convertMarkdown(trimmed);
+      if (converted.firstLevelBlockIds.length === 0 || converted.blocks.length === 0) {
+        return { blockCount: 0 };
+      }
+
+      await call(`${docPath}/blocks/${encodeURIComponent(documentId)}/descendant`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          children_id: converted.firstLevelBlockIds,
+          descendants: converted.blocks,
+          index: 0,
+        }),
+      });
+      return { blockCount: converted.blocks.length };
+    },
+  };
+}
+
 /** Default Context0 endpoint from local ctxdb0 config, if present. */
 export async function readCtxdb0Endpoint(configPath = join(homedir(), ".ctxdb0", "plugin", "config.json")) {
   try {
@@ -288,6 +458,8 @@ export async function readCredentials(dataDir = dataDirOf()) {
       gitlabToken: parsed.gitlab_token ?? undefined,
       context0Key: parsed.context0_key ?? undefined,
       endpoint: parsed.endpoint ?? undefined,
+      feishuAppId: parsed.feishu_app_id ?? undefined,
+      feishuAppSecret: parsed.feishu_app_secret ?? undefined,
     };
   } catch {
     return {};
@@ -295,12 +467,21 @@ export async function readCredentials(dataDir = dataDirOf()) {
 }
 
 /** Write credentials with mode 0600; empty strings keep the previous value. */
-export async function writeCredentials({ dataDir = dataDirOf(), gitlabToken, context0Key, endpoint } = {}) {
+export async function writeCredentials({
+  dataDir = dataDirOf(),
+  gitlabToken,
+  context0Key,
+  endpoint,
+  feishuAppId,
+  feishuAppSecret,
+} = {}) {
   const current = await readCredentials(dataDir);
   const next = {
     gitlab_token: gitlabToken === undefined || gitlabToken === "" ? current.gitlabToken : gitlabToken,
     context0_key: context0Key === undefined || context0Key === "" ? current.context0Key : context0Key,
     endpoint: endpoint === undefined || endpoint === "" ? current.endpoint : endpoint,
+    feishu_app_id: feishuAppId === undefined || feishuAppId === "" ? current.feishuAppId : feishuAppId,
+    feishu_app_secret: feishuAppSecret === undefined || feishuAppSecret === "" ? current.feishuAppSecret : feishuAppSecret,
   };
   await mkdir(dataDir, { recursive: true });
   const file = join(dataDir, "credentials.json");
@@ -310,6 +491,8 @@ export async function writeCredentials({ dataDir = dataDirOf(), gitlabToken, con
     gitlabToken: next.gitlab_token,
     context0Key: next.context0_key,
     endpoint: next.endpoint,
+    feishuAppId: next.feishu_app_id,
+    feishuAppSecret: next.feishu_app_secret,
   };
 }
 
@@ -319,11 +502,21 @@ export async function clearCredential(which, { dataDir = dataDirOf() } = {}) {
   const next = { ...current };
   if (which === "gitlab") delete next.gitlabToken;
   if (which === "context0") delete next.context0Key;
+  if (which === "feishu") {
+    delete next.feishuAppId;
+    delete next.feishuAppSecret;
+  }
   const file = join(dataDir, "credentials.json");
   await writeFile(
     file,
     `${JSON.stringify(
-      { gitlab_token: next.gitlabToken, context0_key: next.context0Key, endpoint: next.endpoint },
+      {
+        gitlab_token: next.gitlabToken,
+        context0_key: next.context0Key,
+        endpoint: next.endpoint,
+        feishu_app_id: next.feishuAppId,
+        feishu_app_secret: next.feishuAppSecret,
+      },
       null,
       2,
     )}\n`,
@@ -339,13 +532,17 @@ export async function resolveCredentials({
   env = process.env,
   hostLookup,
   fallbackEndpoint = () => readCtxdb0Endpoint(),
+  requireContext0 = true,
+  requireFeishu = false,
 } = {}) {
   const stored = await readCredentials(dataDir);
   let gitlabToken = stored.gitlabToken;
   let context0Key = stored.context0Key;
   let endpoint = stored.endpoint;
+  let feishuAppId = stored.feishuAppId;
+  let feishuAppSecret = stored.feishuAppSecret;
   const used = new Set();
-  if (gitlabToken || context0Key) used.add("file");
+  if (gitlabToken || context0Key || feishuAppId || feishuAppSecret) used.add("file");
 
   if (!gitlabToken && env.SPEC_SYNC_GITLAB_TOKEN) {
     gitlabToken = env.SPEC_SYNC_GITLAB_TOKEN;
@@ -356,8 +553,16 @@ export async function resolveCredentials({
     used.add("env");
   }
   if (!endpoint && env.SPEC_SYNC_CONTEXT0_ENDPOINT) endpoint = env.SPEC_SYNC_CONTEXT0_ENDPOINT;
+  if (!feishuAppId && env.SPEC_SYNC_FEISHU_APP_ID) {
+    feishuAppId = env.SPEC_SYNC_FEISHU_APP_ID;
+    used.add("env");
+  }
+  if (!feishuAppSecret && env.SPEC_SYNC_FEISHU_APP_SECRET) {
+    feishuAppSecret = env.SPEC_SYNC_FEISHU_APP_SECRET;
+    used.add("env");
+  }
 
-  if ((!gitlabToken || !context0Key) && typeof hostLookup === "function") {
+  if ((!gitlabToken || !context0Key || !feishuAppId || !feishuAppSecret) && typeof hostLookup === "function") {
     const fromHost = await hostLookup();
     if (!gitlabToken && fromHost?.gitlabToken) {
       gitlabToken = fromHost.gitlabToken;
@@ -368,17 +573,30 @@ export async function resolveCredentials({
       used.add("host");
     }
     if (!endpoint && fromHost?.endpoint) endpoint = fromHost.endpoint;
+    if (!feishuAppId && fromHost?.feishuAppId) {
+      feishuAppId = fromHost.feishuAppId;
+      used.add("host");
+    }
+    if (!feishuAppSecret && fromHost?.feishuAppSecret) {
+      feishuAppSecret = fromHost.feishuAppSecret;
+      used.add("host");
+    }
   }
 
   if (!endpoint && fallbackEndpoint !== undefined) {
     endpoint = typeof fallbackEndpoint === "function" ? await fallbackEndpoint() : fallbackEndpoint;
   }
 
-  if (!gitlabToken || !context0Key || !endpoint) {
-    throw new SyncError("未配置凭据（GitLab Token / Context0 Key / Endpoint）", { code: "no-credentials" });
+  const missing = [];
+  if (!gitlabToken) missing.push("GitLab Token");
+  if (requireContext0 && (!context0Key || !endpoint)) missing.push("Context0 Key / Endpoint");
+  if (requireFeishu && (!feishuAppId || !feishuAppSecret)) missing.push("飞书 App ID / App Secret");
+
+  if (missing.length > 0) {
+    throw new SyncError(`未配置凭据（${missing.join(" / ")}）`, { code: "no-credentials" });
   }
   const source = used.size === 0 ? "none" : used.size === 1 ? [...used][0] : "mixed";
-  return { gitlabToken, context0Key, endpoint, source };
+  return { gitlabToken, context0Key, endpoint, feishuAppId, feishuAppSecret, source };
 }
 
 export async function readConfig(dataDir = dataDirOf()) {
@@ -408,58 +626,52 @@ export async function appendRunLog(line, { dataDir = dataDirOf(), at = new Date(
   return file;
 }
 
-/**
- * Full run for one project: tree, raw contents, plan, optional upload, read-back, report.
- * Nothing is written when `apply` is false.
- */
-export async function syncProject({
+/** Read `feishu-state.json` mapping (project/space/parent -> path -> { nodeToken, objToken, contentHash }). */
+export async function readFeishuState(dataDir = dataDirOf()) {
+  try {
+    const parsed = JSON.parse(await readFile(join(dataDir, "feishu-state.json"), "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : { scopes: {} };
+  } catch {
+    return { scopes: {} };
+  }
+}
+
+export async function writeFeishuState(state, dataDir = dataDirOf()) {
+  await mkdir(dataDir, { recursive: true });
+  await writeFile(join(dataDir, "feishu-state.json"), `${JSON.stringify(state, null, 2)}\n`);
+  return state;
+}
+
+function feishuScopeKey(project) {
+  return `${project.name}::${project.feishu.spaceId}::${project.feishu.parentNodeToken}`;
+}
+
+function resolveRunTargets(project, requestedTarget = "all") {
+  const configured = projectTargets(project);
+  if (configured.length === 0) {
+    throw new SyncError(`项目 ${project.name} 未配置任何同步目标`, { code: "no-target" });
+  }
+  if (!requestedTarget || requestedTarget === "all") return configured;
+  if (!configured.includes(requestedTarget)) {
+    throw new SyncError(`项目 ${project.name} 未配置目标：${requestedTarget}`, { code: "target-not-configured" });
+  }
+  return [requestedTarget];
+}
+
+async function syncToContext0({
   project,
-  apply = false,
-  credentials,
-  fetchImpl = globalThis.fetch,
-  dataDir = dataDirOf(),
-  concurrency = 4,
-  log = true,
-  now = new Date().toISOString(),
-  onProgress,
-} = {}) {
-  const creds = credentials ?? (await resolveCredentials({ dataDir }));
-  const target = parseGitLabProject(project.gitlab);
-  if (!target.ok) throw new SyncError(target.error, { code: "gitlab-address" });
-  const gitlab = createGitLab({ token: creds.gitlabToken, fetchImpl, apiBase: target.value.apiBase });
-  const context0 = createContext0({ endpoint: creds.endpoint, key: creds.context0Key, fetchImpl });
-
-  const scope = scopeOfProject(project);
-  const tree = await gitlab.listTree({ project: target.value.project, ref: project.ref });
-  const wanted = tree.filter((path) => inScope(path, scope));
-
-  const report = (phase, processed, total) => {
-    try {
-      onProgress?.({ phase, processed, total });
-    } catch {
-      // A broken progress consumer must never fail the run.
-    }
-  };
-
-  const failed = [];
-  const remote = [];
-  let scanned = 0;
-  report("scan", 0, wanted.length);
-  await mapLimit(wanted, concurrency, async (path) => {
-    try {
-      const bytes = await gitlab.readRaw({ project: target.value.project, path, ref: project.ref });
-      remote.push({ path, hash: sha256Hex(bytes), bytes });
-    } catch (error) {
-      failed.push({ path, reason: error });
-    } finally {
-      scanned += 1;
-      report("scan", scanned, wanted.length);
-    }
-  });
-  remote.sort((left, right) => left.path.localeCompare(right.path));
-  // Bytes already fetched for hashing are reused for upload: upload what was verified.
-  const bytesByPath = new Map(remote.map((entry) => [entry.path, entry.bytes]));
-
+  apply,
+  context0,
+  gitlab,
+  gitlabProject,
+  scope,
+  remote,
+  bytesByPath,
+  scanFailed,
+  concurrency,
+  report,
+}) {
+  const failed = [...scanFailed];
   const documents = await context0.listDocuments({ kbId: project.kbId });
   const scopedDocs = documents.filter((doc) => doc.external_id && inScope(doc.external_id, scope));
   const plan = planSync({ remote, server: scopedDocs });
@@ -509,7 +721,7 @@ export async function syncProject({
     report("upload", 0, uploads.length);
     await mapLimit(uploads, concurrency, async (item) => {
       try {
-        const bytes = bytesByPath.get(item.path) ?? (await gitlab.readRaw({ project: target.value.project, path: item.path, ref: project.ref }));
+        const bytes = bytesByPath.get(item.path) ?? (await gitlab.readRaw({ project: gitlabProject, path: item.path, ref: project.ref }));
         const folderPath = folderPathOf(item.path);
         const uploadedDoc = await context0.upload({
           kbId: project.kbId,
@@ -552,7 +764,7 @@ export async function syncProject({
             externalId: item.path,
             folderPath: folderPathOf(item.path),
             title: titleOf(item.path),
-            bytes: bytesByPath.get(item.path) ?? (await gitlab.readRaw({ project: target.value.project, path: item.path, ref: project.ref })),
+            bytes: bytesByPath.get(item.path) ?? (await gitlab.readRaw({ project: gitlabProject, path: item.path, ref: project.ref })),
           });
         } catch (error) {
           failed.push({ path: item.path, reason: error });
@@ -565,20 +777,277 @@ export async function syncProject({
     }
   }
 
-  const summary = formatSummary(plan, { project: project.name, mode: apply ? "apply" : "dry-run", failed });
-  if (log) {
-    await appendRunLog(
-      detailLine(detailRecord(plan, { project: project.name, mode: apply ? "apply" : "dry-run", at: now, failed })),
-      { dataDir, at: now },
+  return {
+    plan: { add: plan.add, update: plan.update, unchanged: plan.unchanged, remoteOnly: plan.remoteOnly },
+    failed,
+  };
+}
+
+async function syncToFeishu({
+  project,
+  apply,
+  feishu,
+  gitlab,
+  gitlabProject,
+  scope,
+  remote,
+  bytesByPath,
+  scanFailed,
+  dataDir,
+  now,
+  report,
+}) {
+  const failed = [...scanFailed];
+  const state = await readFeishuState(dataDir);
+  const scopeKey = feishuScopeKey(project);
+  const storedFiles = { ...(state.scopes?.[scopeKey] ?? {}) };
+  const server = Object.entries(storedFiles)
+    .filter(([path]) => inScope(path, scope))
+    .map(([path, entry]) => ({ external_id: path, content_hash: entry.contentHash }));
+  const plan = planSync({ remote, server });
+
+  if (apply && (plan.add.length > 0 || plan.update.length > 0)) {
+    const uploads = [...plan.add, ...plan.update];
+    const { spaceId, parentNodeToken } = project.feishu;
+
+    // Cache wiki children by parent token so folder nodes are created once per segment.
+    const childrenByParent = new Map();
+    const ensureChildren = async (parentToken) => {
+      if (!childrenByParent.has(parentToken)) {
+        const list = await feishu.listWikiNodes({ spaceId, parentNodeToken: parentToken });
+        const byTitle = new Map();
+        for (const node of list) {
+          if (!byTitle.has(node.title)) byTitle.set(node.title, node);
+        }
+        childrenByParent.set(parentToken, byTitle);
+      }
+      return childrenByParent.get(parentToken);
+    };
+
+    const ensureFolderNode = async (dirPath) => {
+      let currentParent = parentNodeToken;
+      for (const segment of String(dirPath ?? "").split("/").filter(Boolean)) {
+        const siblings = await ensureChildren(currentParent);
+        let node = siblings.get(segment);
+        if (!node) {
+          node = await feishu.createWikiNode({ spaceId, parentNodeToken: currentParent, title: segment });
+          siblings.set(segment, node);
+        }
+        currentParent = node.nodeToken;
+      }
+      return currentParent;
+    };
+
+    let uploaded = 0;
+    report("upload:feishu", 0, uploads.length);
+    // Run sequentially to respect Feishu wiki/docx write rate limits and keep state consistent.
+    for (const item of uploads) {
+      try {
+        const bytes = bytesByPath.get(item.path) ?? (await gitlab.readRaw({ project: gitlabProject, path: item.path, ref: project.ref }));
+        const markdown = Buffer.from(bytes).toString("utf8");
+        const existing = storedFiles[item.path];
+        let nodeToken = existing?.nodeToken;
+        let objToken = existing?.objToken;
+
+        if (nodeToken && objToken) {
+          const alive = await feishu.getWikiNode({ token: nodeToken });
+          if (!alive) {
+            nodeToken = undefined;
+            objToken = undefined;
+          } else {
+            objToken = alive.objToken || objToken;
+          }
+        }
+
+        if (!nodeToken || !objToken) {
+          const parentToken = await ensureFolderNode(folderPathOf(item.path));
+          const title = titleOf(item.path);
+          const siblings = await ensureChildren(parentToken);
+          let node = siblings.get(title);
+          if (!node) {
+            node = await feishu.createWikiNode({ spaceId, parentNodeToken: parentToken, title });
+            siblings.set(title, node);
+          }
+          nodeToken = node.nodeToken;
+          objToken = node.objToken;
+        }
+
+        await feishu.replaceDocumentMarkdown({ documentId: objToken, markdown });
+        storedFiles[item.path] = {
+          nodeToken,
+          objToken,
+          contentHash: item.hash,
+          updatedAt: now,
+        };
+      } catch (error) {
+        failed.push({ path: item.path, reason: error });
+      } finally {
+        uploaded += 1;
+        report("upload:feishu", uploaded, uploads.length);
+      }
+    }
+
+    await writeFeishuState(
+      {
+        ...state,
+        scopes: {
+          ...(state.scopes ?? {}),
+          [scopeKey]: storedFiles,
+        },
+      },
+      dataDir,
     );
   }
 
   return {
-    project: project.name,
-    mode: apply ? "apply" : "dry-run",
     plan: { add: plan.add, update: plan.update, unchanged: plan.unchanged, remoteOnly: plan.remoteOnly },
     failed,
-    summary,
+  };
+}
+
+/**
+ * Full run for one project: tree, raw contents, plan, optional upload, read-back, report.
+ * Supports Context0, Feishu Wiki, or dual-write depending on project configuration.
+ * Nothing is written when `apply` is false.
+ */
+export async function syncProject({
+  project,
+  apply = false,
+  target: requestedTarget = "all",
+  credentials,
+  fetchImpl = globalThis.fetch,
+  dataDir = dataDirOf(),
+  concurrency = 4,
+  log = true,
+  now = new Date().toISOString(),
+  onProgress,
+} = {}) {
+  const activeTargets = resolveRunTargets(project, requestedTarget);
+  const needContext0 = activeTargets.includes("context0");
+  const needFeishu = activeTargets.includes("feishu");
+  const creds =
+    credentials ??
+    (await resolveCredentials({
+      dataDir,
+      requireContext0: needContext0,
+      requireFeishu: needFeishu,
+    }));
+  const target = parseGitLabProject(project.gitlab);
+  if (!target.ok) throw new SyncError(target.error, { code: "gitlab-address" });
+  const gitlab = createGitLab({ token: creds.gitlabToken, fetchImpl, apiBase: target.value.apiBase });
+
+  const scope = scopeOfProject(project);
+  const tree = await gitlab.listTree({ project: target.value.project, ref: project.ref });
+  const wanted = tree.filter((path) => inScope(path, scope));
+
+  const report = (phase, processed, total) => {
+    try {
+      onProgress?.({ phase, processed, total });
+    } catch {
+      // A broken progress consumer must never fail the run.
+    }
+  };
+
+  const scanFailed = [];
+  const remote = [];
+  let scanned = 0;
+  report("scan", 0, wanted.length);
+  await mapLimit(wanted, concurrency, async (path) => {
+    try {
+      const bytes = await gitlab.readRaw({ project: target.value.project, path, ref: project.ref });
+      remote.push({ path, hash: sha256Hex(bytes), bytes });
+    } catch (error) {
+      scanFailed.push({ path, reason: error });
+    } finally {
+      scanned += 1;
+      report("scan", scanned, wanted.length);
+    }
+  });
+  remote.sort((left, right) => left.path.localeCompare(right.path));
+  // Bytes already fetched for hashing are reused for upload: upload what was verified.
+  const bytesByPath = new Map(remote.map((entry) => [entry.path, entry.bytes]));
+
+  const multiTarget = activeTargets.length > 1;
+  const targetResults = {};
+  const summaries = [];
+  const allFailed = [];
+  const mode = apply ? "apply" : "dry-run";
+
+  for (const dest of activeTargets) {
+    try {
+      let outcome;
+      if (dest === "context0") {
+        if (!creds.context0Key || !creds.endpoint) {
+          throw new SyncError("未配置凭据（Context0 Key / Endpoint）", { code: "no-credentials" });
+        }
+        const context0 = createContext0({ endpoint: creds.endpoint, key: creds.context0Key, fetchImpl });
+        outcome = await syncToContext0({
+          project,
+          apply,
+          context0,
+          gitlab,
+          gitlabProject: target.value.project,
+          scope,
+          remote,
+          bytesByPath,
+          scanFailed,
+          concurrency,
+          report,
+        });
+      } else if (dest === "feishu") {
+        if (!creds.feishuAppId || !creds.feishuAppSecret) {
+          throw new SyncError("未配置凭据（飞书 App ID / App Secret）", { code: "no-credentials" });
+        }
+        const feishu = createFeishu({ appId: creds.feishuAppId, appSecret: creds.feishuAppSecret, fetchImpl });
+        outcome = await syncToFeishu({
+          project,
+          apply,
+          feishu,
+          gitlab,
+          gitlabProject: target.value.project,
+          scope,
+          remote,
+          bytesByPath,
+          scanFailed,
+          dataDir,
+          now,
+          report,
+        });
+      }
+      const label = multiTarget ? dest : undefined;
+      const targetSummary = formatSummary(outcome.plan, { project: project.name, target: label, mode, failed: outcome.failed });
+      targetResults[dest] = { ...outcome, summary: targetSummary };
+      summaries.push(targetSummary);
+      allFailed.push(...outcome.failed);
+      if (log) {
+        await appendRunLog(
+          detailLine(detailRecord(outcome.plan, { project: project.name, target: label, mode, at: now, failed: outcome.failed })),
+          { dataDir, at: now },
+        );
+      }
+    } catch (error) {
+      if (!multiTarget) throw error;
+      // In dual-write mode, isolate target failures so the other target still completes.
+      const reason = safeError(error);
+      targetResults[dest] = { error: reason, failed: [{ path: dest, reason: error }] };
+      summaries.push(`${project.name} [${dest}] ${mode === "apply" ? "执行" : "试运行"}失败：${reason}`);
+      allFailed.push({ path: dest, reason: error });
+    }
+  }
+
+  const primary = targetResults.context0?.plan
+    ? targetResults.context0
+    : targetResults.feishu?.plan
+      ? targetResults.feishu
+      : { plan: { add: [], update: [], unchanged: [], remoteOnly: [] } };
+
+  return {
+    project: project.name,
+    mode,
+    plan: primary.plan,
+    targets: targetResults,
+    failed: allFailed,
+    summary: summaries.join("\n\n"),
     at: now,
   };
 }

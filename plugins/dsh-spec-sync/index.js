@@ -2,7 +2,7 @@ import { defineTool } from "@deepseek-ai/dsh-tools";
 
 import * as io from "./io.js";
 import { ApiError, createConsoleApi } from "./lib/api.js";
-import { enabledProjects, findProject, normalizeConfig } from "./lib/config.js";
+import { enabledProjects, findProject, normalizeConfig, projectTargets } from "./lib/config.js";
 import { parseGitLabProject } from "./lib/gitlab.js";
 import { createSpecSyncRunner } from "./lib/tool.js";
 import {
@@ -71,12 +71,16 @@ export function apply(ctx) {
   };
 
   /** Run one job to completion. The console and the tool both go through here. */
-  const executeJob = async ({ job, project: found }) => {
+  const executeJob = async ({ job, project: found, target: requestedTarget = "all" }) => {
     try {
-      const credentials = await io.resolveCredentials({ dataDir });
+      const configured = projectTargets(found);
+      const requireContext0 = requestedTarget === "context0" || (requestedTarget === "all" && configured.includes("context0"));
+      const requireFeishu = requestedTarget === "feishu" || (requestedTarget === "all" && configured.includes("feishu"));
+      const credentials = await io.resolveCredentials({ dataDir, requireContext0, requireFeishu });
       const result = await io.syncProject({
         project: found,
         apply: job.apply,
+        target: requestedTarget,
         credentials,
         dataDir,
         onProgress: ({ phase, processed, total }) => {
@@ -128,7 +132,7 @@ export function apply(ctx) {
     clearCredential: (which) => io.clearCredential(which, { dataDir }),
     checkGitLab: async () => {
       try {
-        const credentials = await io.resolveCredentials({ dataDir });
+        const credentials = await io.resolveCredentials({ dataDir, requireContext0: false, requireFeishu: false });
         const config = await io.readConfig(dataDir);
         const first = enabledProjects(config.ok ? config.value : { projects: [] })[0];
         if (!first) return { ok: false, errors: ["还没有可用的项目"] };
@@ -143,12 +147,28 @@ export function apply(ctx) {
     },
     checkContext0: async () => {
       try {
-        const credentials = await io.resolveCredentials({ dataDir });
+        const credentials = await io.resolveCredentials({ dataDir, requireContext0: true, requireFeishu: false });
         const context0 = io.createContext0({ endpoint: credentials.endpoint, key: credentials.context0Key });
         const config = await io.readConfig(dataDir);
-        const first = enabledProjects(config.ok ? config.value : { projects: [] })[0];
-        if (!first) return { ok: false, errors: ["还没有可用的项目"] };
+        const first = enabledProjects(config.ok ? config.value : { projects: [] }).find((item) => item.kbId);
+        if (!first) return { ok: false, errors: ["还没有配置 Context0 的项目"] };
         await context0.listDocuments({ kbId: first.kbId });
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, errors: [io.safeErrorOf(error) ?? String(error)] };
+      }
+    },
+    checkFeishu: async () => {
+      try {
+        const config = await io.readConfig(dataDir);
+        const first = enabledProjects(config.ok ? config.value : { projects: [] }).find((item) => item.feishu);
+        if (!first) return { ok: true, errors: [] };
+        const credentials = await io.resolveCredentials({ dataDir, requireContext0: false, requireFeishu: true });
+        const feishu = io.createFeishu({ appId: credentials.feishuAppId, appSecret: credentials.feishuAppSecret });
+        await feishu.listWikiNodes({
+          spaceId: first.feishu.spaceId,
+          parentNodeToken: first.feishu.parentNodeToken,
+        });
         return { ok: true };
       } catch (error) {
         return { ok: false, errors: [io.safeErrorOf(error) ?? String(error)] };
@@ -179,17 +199,22 @@ export function apply(ctx) {
   ctx.inject(["tools"], (scope) => {
     const runSpecSync = createSpecSyncRunner({
       loadConfig: () => io.readConfig(dataDir),
-      resolveCredentials: () => io.resolveCredentials({ dataDir }),
+      resolveCredentials: ({ projects = [], target = "all" } = {}) => {
+        const allTargets = new Set(projects.flatMap((item) => projectTargets(item)));
+        const requireContext0 = target === "context0" || (target === "all" && allTargets.has("context0"));
+        const requireFeishu = target === "feishu" || (target === "all" && allTargets.has("feishu"));
+        return io.resolveCredentials({ dataDir, requireContext0, requireFeishu });
+      },
       // Tool runs share the console's job table, so the per-project mutual
       // exclusion and the progress view apply to them too.
-      syncProject: async ({ project, apply }) => {
+      syncProject: async ({ project, apply, target: requestedTarget }) => {
         const config = await io.readConfig(dataDir);
         if (!config.ok) throw new ApiError(400, config.errors.join("；"));
         const { job, project: found } = beginJob({ project: project.name, apply, config });
         // The caller may override the branch; beginJob re-reads the stored
         // project, so the override has to be merged back explicitly.
         const target = project.ref && project.ref !== found.ref ? { ...found, ref: project.ref } : found;
-        return executeJob({ job, project: target });
+        return executeJob({ job, project: target, target: requestedTarget });
       },
       findJob,
       redact: (value) => io.redactText(value),
@@ -201,9 +226,9 @@ export function apply(ctx) {
           defineTool({
             name: "spec_sync",
             description:
-              "Sync repository spec documents into a Context0 knowledge base by comparing the SHA-256 of raw file bytes with the server's content_hash. " +
+              "Sync repository spec documents into Context0 and/or Feishu Wiki by comparing the SHA-256 of raw file bytes with stored content hashes. " +
               "Defaults to a dry run that writes nothing; pass apply:true to upload additions and updates. " +
-              "Never deletes documents: entries that exist only in the knowledge base are reported as remote-only. " +
+              "Never deletes documents: entries that exist only remotely are reported as remote-only. " +
               "Projects, credentials and the default scope live in $DSH_HOME/dsh-spec-sync/.",
             parameters: {
               project: {
@@ -215,6 +240,10 @@ export function apply(ctx) {
                 description: "Defaults to false: report only. Set true to upload additions and updates.",
               },
               ref: { type: "string", description: "Override the configured branch for this call." },
+              target: {
+                type: "string",
+                description: "Target backend: all (default, follows project config), context0, or feishu.",
+              },
             },
             output: {
               schema: { type: "text" },

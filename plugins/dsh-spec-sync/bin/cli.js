@@ -4,15 +4,16 @@
 import { pathToFileURL } from "node:url";
 
 import { dataDirOf, readConfig, resolveCredentials, syncProject } from "../io.js";
-import { findProject, normalizeConfig } from "../lib/config.js";
+import { findProject, normalizeConfig, projectTargets } from "../lib/config.js";
 
 const USAGE = `用法: dsh-spec-sync [选项]
 
-  --project <name>   只同步指定项目（默认：全部启用项目）
-  --ref <ref>        覆盖分支
-  --apply            真正写入知识库（默认只读试运行）
-  --json             输出结构化结果
-  --help             显示本帮助
+  --project <name>            只同步指定项目（默认：全部启用项目）
+  --ref <ref>                 覆盖分支
+  --target <all|context0|feishu>  指定同步目标（默认：all，按项目配置）
+  --apply                     真正写入知识库（默认只读试运行）
+  --json                      输出结构化结果
+  --help                      显示本帮助
 
 凭据顺序：$DSH_HOME/dsh-spec-sync/credentials.json → 环境变量 → 宿主凭据服务。
 `;
@@ -36,6 +37,13 @@ export function parseArgs(argv) {
       index += 1;
     } else if (arg === "--ref") {
       options.ref = readValue(argv, index, "--ref");
+      index += 1;
+    } else if (arg === "--target") {
+      const value = readValue(argv, index, "--target");
+      if (!["all", "context0", "feishu"].includes(value)) {
+        throw new Error(`未知同步目标：${value}（可选 all / context0 / feishu）`);
+      }
+      options.target = value;
       index += 1;
     } else if (arg.startsWith("--")) throw new Error(`未知选项：${arg}`);
   }
@@ -76,9 +84,14 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (options.ref) targets = targets.map((project) => ({ ...project, ref: options.ref }));
 
+  const requestedTarget = options.target ?? "all";
+  const allConfiguredTargets = new Set(targets.flatMap((project) => projectTargets(project)));
+  const requireContext0 = requestedTarget === "context0" || (requestedTarget === "all" && allConfiguredTargets.has("context0"));
+  const requireFeishu = requestedTarget === "feishu" || (requestedTarget === "all" && allConfiguredTargets.has("feishu"));
+
   let credentials;
   try {
-    credentials = await resolveCredentials({ dataDir });
+    credentials = await resolveCredentials({ dataDir, requireContext0, requireFeishu });
   } catch (error) {
     process.stderr.write(`${error.message}\n`);
     return 2;
@@ -88,7 +101,7 @@ export async function main(argv = process.argv.slice(2)) {
   let failed = false;
   for (const project of targets) {
     try {
-      results.push(await syncProject({ project, apply: options.apply, credentials, dataDir }));
+      results.push(await syncProject({ project, apply: options.apply, target: requestedTarget, credentials, dataDir }));
     } catch (error) {
       failed = true;
       results.push({ project: project.name, error: error instanceof Error ? error.message : String(error) });

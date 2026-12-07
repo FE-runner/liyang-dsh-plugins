@@ -6,6 +6,7 @@ const SECRET_PATTERNS = [
   /\b(sk-)[A-Za-z0-9_\-]+/g,
   /\b(Bearer\s+)[A-Za-z0-9._\-]+/gi,
   /\b(ctx0_)[A-Za-z0-9_\-]+/gi,
+  /\b(t-[A-Za-z0-9._\-]{8,})/g,
 ];
 
 /** Replace anything that looks like a credential with `***`. */
@@ -32,9 +33,10 @@ export function summarize(plan) {
 }
 
 /** One human-readable block for tools, CLI and the console. */
-export function formatSummary(plan, { project, mode = "dry-run", failed = [] } = {}) {
+export function formatSummary(plan, { project, target, mode = "dry-run", failed = [] } = {}) {
   const counts = summarize(plan);
-  const head = `${project ? `${project} ` : ""}${mode === "apply" ? "执行" : "试运行"}`;
+  const label = target ? `[${target}] ` : "";
+  const head = `${project ? `${project} ` : ""}${label}${mode === "apply" ? "执行" : "试运行"}`;
   const lines = [
     `${head}：新增 ${counts.add} / 更新 ${counts.update} / 未变 ${counts.unchanged} / 远端多出 ${counts.remoteOnly}`,
     `扫描文件 ${counts.scanned} 个`,
@@ -47,11 +49,12 @@ export function formatSummary(plan, { project, mode = "dry-run", failed = [] } =
 }
 
 /** One JSON Lines record describing a run; already redacted. */
-export function detailRecord(plan, { project, mode = "dry-run", at, failed = [] } = {}) {
+export function detailRecord(plan, { project, target, mode = "dry-run", at, failed = [] } = {}) {
   const counts = summarize(plan);
   return {
     at: at ?? new Date().toISOString(),
     project: project ?? null,
+    ...(target ? { target } : {}),
     mode,
     counts: {
       add: counts.add,

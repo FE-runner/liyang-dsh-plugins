@@ -230,6 +230,14 @@ window.__ModuleLoader__.load({
                 : value.split(',').map((item) => item.trim()).filter(Boolean);
               return { ...project, include };
             }
+            if (key === 'feishu.space_id') {
+              const feishu = { ...(project.feishu ?? {}), space_id: value };
+              return { ...project, feishu };
+            }
+            if (key === 'feishu.parent_node_token') {
+              const feishu = { ...(project.feishu ?? {}), parent_node_token: value };
+              return { ...project, feishu };
+            }
             return { ...project, [key]: value };
           });
           return { ...current, projects };
@@ -240,7 +248,7 @@ window.__ModuleLoader__.load({
         setState((current) => ({
           ...current,
           projects: [
-            { name: '', gitlab: '', ref: 'master', kb_id: null, include: ['openspec/specs/**'], exclude: [], enabled: true, includeDraft: '' },
+            { name: '', gitlab: '', ref: 'master', kb_id: null, feishu: { space_id: '', parent_node_token: '' }, include: ['openspec/specs/**'], exclude: [], enabled: true, includeDraft: '' },
             ...current.projects,
           ],
         }));
@@ -279,7 +287,14 @@ window.__ModuleLoader__.load({
       const save = async () => {
         setBusy(true);
         try {
-          const projects = (state.projects ?? []).map(({ includeDraft, ...project }) => project);
+          const projects = (state.projects ?? []).map(({ includeDraft, ...project }) => {
+            const spaceId = (project.feishu?.space_id ?? '').trim();
+            const parentNodeToken = (project.feishu?.parent_node_token ?? '').trim();
+            const cleaned = { ...project };
+            if (spaceId === '' && parentNodeToken === '') delete cleaned.feishu;
+            else cleaned.feishu = { space_id: spaceId, parent_node_token: parentNodeToken };
+            return cleaned;
+          });
           const value = await call('set', { projects, schedule: state.schedule });
           setState(value);
           setNotice('保存成功');
@@ -300,8 +315,10 @@ window.__ModuleLoader__.load({
           if (field === 'gitlab') patch.gitlabToken = state.pendingToken ?? '';
           if (field === 'context0') patch.context0Key = state.pendingKey ?? '';
           if (field === 'endpoint') patch.endpoint = (state.pendingEndpoint ?? state.credentials.endpoint ?? '').trim();
+          if (field === 'feishuAppId') patch.feishuAppId = state.pendingFeishuAppId ?? '';
+          if (field === 'feishuAppSecret') patch.feishuAppSecret = state.pendingFeishuAppSecret ?? '';
           const value = await call('credentials', patch);
-          setState({ ...value, pendingToken: '', pendingKey: '', pendingEndpoint: undefined });
+          setState({ ...value, pendingToken: '', pendingKey: '', pendingEndpoint: undefined, pendingFeishuAppId: '', pendingFeishuAppSecret: '' });
           setNotice('凭据保存成功');
           showToast('凭据保存成功');
           setError('');
@@ -328,7 +345,14 @@ window.__ModuleLoader__.load({
         setBusy(true);
         try {
           const result = await call('test');
-          setNotice(`GitLab：${result.gitlab.ok ? '成功' : `失败（${result.gitlab.errors.join('；')}）`} ／ Context0：${result.context0.ok ? '成功' : `失败（${result.context0.errors.join('；')}）`}`);
+          const parts = [
+            `GitLab：${result.gitlab.ok ? '成功' : `失败（${result.gitlab.errors.join('；')}）`}`,
+            `Context0：${result.context0.ok ? '成功' : `失败（${result.context0.errors.join('；')}）`}`,
+          ];
+          if (result.feishu) {
+            parts.push(`飞书：${result.feishu.ok ? '成功' : `失败（${result.feishu.errors.join('；')}）`}`);
+          }
+          setNotice(parts.join(' ／ '));
           setError('');
         } catch (cause) {
           setError(cause.message);
@@ -399,7 +423,7 @@ window.__ModuleLoader__.load({
         h('div', { style: style.header },
           h('div', { style: style.headerText },
             h('h2', { style: style.title }, '规格同步'),
-            h('p', { style: style.subtitle }, '按内容哈希把 GitLab 规格文档同步到 Context0 知识库；默认只读，不删除任何文档。'),
+            h('p', { style: style.subtitle }, '按内容哈希把 GitLab 规格文档同步到 Context0 知识库和/或飞书 Wiki；默认只读，不删除任何文档。'),
             degradedSeats.length > 0
               ? h('p', { style: style.degraded, role: 'status' }, `以下座位不可用，已降级：${degradedSeats.join('、')}。设置页入口与工具不受影响。`)
               : null,
@@ -436,7 +460,10 @@ window.__ModuleLoader__.load({
                   h('div', { style: style.cardTitleRow },
                     h('h4', { style: style.projectTitle }, (project.name ?? '').trim() || `项目 ${index + 1}`),
                     h('span', { style: project.kb_id ? style.badgeOn : style.badge }, project.kb_id ? `知识库 #${project.kb_id}` : '保存时自动匹配/新建知识库'),
-                    h(HelpTip, { text: '项目名称自动取 GitLab 路径最后一段；保存时自动在 Context0 中匹配同名知识库，不存在则自动新建。' }),
+                    (project.feishu?.space_id && project.feishu?.parent_node_token)
+                      ? h('span', { style: style.badgeOn }, '飞书 Wiki')
+                      : null,
+                    h(HelpTip, { text: '项目名称自动取 GitLab 路径最后一段；未填飞书时保存自动匹配/新建 Context0 同名知识库，两者都填则双写。' }),
                   ),
                   h('button', { style: style.dangerButton, onClick: () => removeProject(index) }, '删除'),
                 ),
@@ -454,6 +481,22 @@ window.__ModuleLoader__.load({
                       h(HelpTip, { text: '读取的 Git 分支名，默认 master。' }),
                     ),
                     h('input', { style: style.control, value: project.ref, onChange: (event) => edit(index, 'ref', event.target.value) }),
+                  ),
+                ),
+                h('div', { style: style.inputRow },
+                  h('div', { style: { ...style.field, flex: '1 1 auto' } },
+                    h('span', { style: style.labelRow },
+                      h('span', { style: style.label }, '飞书知识空间 ID（可选）'),
+                      h(HelpTip, { text: '留空则不同步飞书；填写后与父节点 Token 配合，把文档同步到该飞书 Wiki 空间下。' }),
+                    ),
+                    h('input', { style: style.control, value: project.feishu?.space_id ?? '', placeholder: 'space_id，如 7382xxxx', onChange: (event) => edit(index, 'feishu.space_id', event.target.value) }),
+                  ),
+                  h('div', { style: { ...style.field, flex: '1 1 auto' } },
+                    h('span', { style: style.labelRow },
+                      h('span', { style: style.label }, '飞书父节点 Token（可选）'),
+                      h(HelpTip, { text: '同步文档挂载的飞书 Wiki 父节点 node_token，目录结构将在该节点下自动创建。' }),
+                    ),
+                    h('input', { style: style.control, value: project.feishu?.parent_node_token ?? '', placeholder: 'parent_node_token，如 wikcnxxxx', onChange: (event) => edit(index, 'feishu.parent_node_token', event.target.value) }),
                   ),
                 ),
                 h('div', { style: style.field },
@@ -524,6 +567,24 @@ window.__ModuleLoader__.load({
                 h('button', { style: style.button, onClick: () => saveCredential('endpoint'), disabled: busy }, '保存'),
               ),
             ),
+            credentialField({
+              label: '飞书 App ID',
+              help: '飞书自建应用 App ID（需开通 wiki:wiki、docx:document 与 docx:document.block:convert 权限，并将应用加入目标知识空间）。',
+              configured: state.credentials.feishuAppIdConfigured,
+              value: state.pendingFeishuAppId ?? '',
+              onChange: (event) => setState({ ...state, pendingFeishuAppId: event.target.value }),
+              onSave: () => saveCredential('feishuAppId'),
+              onClear: () => clearCredential('feishu'),
+            }),
+            credentialField({
+              label: '飞书 App Secret',
+              help: '飞书自建应用 App Secret；与 App ID 配合换取 tenant_access_token。',
+              configured: state.credentials.feishuAppSecretConfigured,
+              value: state.pendingFeishuAppSecret ?? '',
+              onChange: (event) => setState({ ...state, pendingFeishuAppSecret: event.target.value }),
+              onSave: () => saveCredential('feishuAppSecret'),
+              onClear: () => clearCredential('feishu'),
+            }),
           ),
         ),
 

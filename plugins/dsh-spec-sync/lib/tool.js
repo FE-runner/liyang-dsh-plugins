@@ -28,14 +28,23 @@ export function createSpecSyncRunner({ loadConfig, resolveCredentials, syncProje
       if (args.ref) targets = targets.map((project) => ({ ...project, ref: args.ref }));
       if (targets.length === 0) return "没有启用的项目，未执行任何动作";
 
-      const credentials = await resolveCredentials();
+      if (args.target && !["all", "context0", "feishu"].includes(args.target)) {
+        throw new Error(`未知同步目标：${args.target}（可选 all / context0 / feishu）`);
+      }
+
+      const credentials = await resolveCredentials({ projects: targets, target: args.target });
       const lines = [];
       for (const target of targets) {
         if (findJob?.({ project: target.name })) {
           lines.push(`${target.name}：已在执行中，跳过本次`);
           continue;
         }
-        const result = await syncProject({ project: target, apply: args.apply === true, credentials });
+        const result = await syncProject({
+          project: target,
+          apply: args.apply === true,
+          ...(args.target ? { target: args.target } : {}),
+          credentials,
+        });
         lines.push(result.summary);
       }
       return lines.join("\n\n");

@@ -42,6 +42,7 @@ export function createConsoleApi({
   clearCredential,
   checkGitLab,
   checkContext0,
+  checkFeishu,
   startRun,
   findJob,
   loadSchedule,
@@ -61,6 +62,8 @@ export function createConsoleApi({
           gitlabTokenConfigured: Boolean(credentials.gitlabToken),
           context0KeyConfigured: Boolean(credentials.context0Key),
           endpoint: credentials.endpoint ?? "",
+          feishuAppIdConfigured: Boolean(credentials.feishuAppId),
+          feishuAppSecretConfigured: Boolean(credentials.feishuAppSecret),
         },
         schedule: { ...DEFAULT_SCHEDULE, ...schedule },
         timerAvailable: timerAvailable ? timerAvailable() : false,
@@ -83,7 +86,15 @@ export function createConsoleApi({
           }
           const next = { ...entry };
           const hasKbId = Number.isInteger(next.kb_id) && next.kb_id > 0;
-          if (!hasKbId && typeof resolveKnowledgeBase === "function") {
+          const hasFeishu = Boolean(
+            next.feishu &&
+              typeof next.feishu === "object" &&
+              typeof next.feishu.space_id === "string" &&
+              next.feishu.space_id.trim() !== "" &&
+              typeof next.feishu.parent_node_token === "string" &&
+              next.feishu.parent_node_token.trim() !== "",
+          );
+          if (!hasKbId && !hasFeishu && typeof resolveKnowledgeBase === "function") {
             const name = typeof next.name === "string" ? next.name.trim() : "";
             if (name !== "") {
               try {
@@ -134,10 +145,15 @@ export function createConsoleApi({
     async test() {
       const gitlab = await checkGitLab();
       const context0 = await checkContext0();
-      return {
+      const result = {
         gitlab: { ok: Boolean(gitlab.ok), errors: gitlab.errors ?? [] },
         context0: { ok: Boolean(context0.ok), errors: context0.errors ?? [] },
       };
+      if (typeof checkFeishu === "function") {
+        const feishu = await checkFeishu();
+        result.feishu = { ok: Boolean(feishu.ok), errors: feishu.errors ?? [] };
+      }
+      return result;
     },
 
     async run(body) {
@@ -159,7 +175,9 @@ export function createConsoleApi({
 
     async clearCredential(body) {
       const which = body?.which;
-      if (which !== "gitlab" && which !== "context0") throw new ApiError(400, "未知的凭据类型");
+      if (which !== "gitlab" && which !== "context0" && which !== "feishu") {
+        throw new ApiError(400, "未知的凭据类型");
+      }
       await clearCredential(which);
       return this.get();
     },
