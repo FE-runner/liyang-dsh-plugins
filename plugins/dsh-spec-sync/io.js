@@ -153,12 +153,12 @@ export function createContext0({ endpoint, key, fetchImpl = globalThis.fetch, sl
       return bases;
     },
 
-    /** Create a new knowledge base (with wiki enabled by default) and return its id and name. */
-    async createBase({ name, description = "", wikiEnabled = true }) {
+    /** Create a new knowledge base (with wiki and graph enabled by default) and return its id and name. */
+    async createBase({ name, description = "", wikiEnabled = true, graphEnabled = true }) {
       const response = await call("/v1/knowledge/bases", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name, description, wiki_enabled: wikiEnabled }),
+        body: JSON.stringify({ name, description, wiki_enabled: wikiEnabled, graph_enabled: graphEnabled }),
       });
       const body = await response.json().catch(() => ({}));
       if (body?.code !== 0 || !body?.data?.id) {
