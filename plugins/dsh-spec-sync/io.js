@@ -6,11 +6,11 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { normalizeConfig, toDisk } from "./lib/config.js";
+import { DEFAULT_API_BASE, parseGitLabProject } from "./lib/gitlab.js";
 import { folderPathOf, inScope, scopeOfProject, titleOf } from "./lib/paths.js";
 import { planSync } from "./lib/plan.js";
 import { detailLine, detailRecord, formatSummary, redact, safeError } from "./lib/report.js";
 
-const DEFAULT_API_BASE = "https://gitlab.com/api/v4";
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 
 export class SyncError extends Error {
@@ -134,6 +134,100 @@ export function createContext0({ endpoint, key, fetchImpl = globalThis.fetch, sl
   }
 
   return {
+    /** Every accessible knowledge base, all pages merged. */
+    async listBases() {
+      const bases = [];
+      let page = 0;
+      for (;;) {
+        const response = await call(`/v1/knowledge/bases?page=${page}&size=100`);
+        const body = await response.json();
+        if (body?.code !== 0) throw new SyncError(`获取知识库列表失败：${body?.msg ?? "未知错误"}`, { code: "context0" });
+        const data = body.data ?? {};
+        for (const item of data.content ?? []) {
+          bases.push({ id: Number(item.id), name: String(item.name ?? "") });
+        }
+        const totalPages = Number(data.total_pages ?? 1);
+        if (!Number.isFinite(totalPages) || page + 1 >= totalPages) break;
+        page += 1;
+      }
+      return bases;
+    },
+
+    /** Create a new knowledge base and return its id and name. */
+    async createBase({ name, description = "" }) {
+      const response = await call("/v1/knowledge/bases", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name, description }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (body?.code !== 0 || !body?.data?.id) {
+        throw new SyncError(`新建知识库失败：${body?.msg ?? "未知错误"}`, { code: "context0-create" });
+      }
+      return { id: Number(body.data.id), name: String(body.data.name ?? name) };
+    },
+
+    /** Direct child folders under `parentId` (or root when null), all pages merged. */
+    async listFolders({ kbId, parentId = null }) {
+      const folders = [];
+      let page = 0;
+      const parentQuery = parentId === null ? "" : `&parent_id=${encodeURIComponent(parentId)}`;
+      for (;;) {
+        const response = await call(`/v1/knowledge/bases/${kbId}/folders?page=${page}&size=100${parentQuery}`);
+        const body = await response.json();
+        if (body?.code !== 0) throw new SyncError(`获取目录列表失败：${body?.msg ?? "未知错误"}`, { code: "context0" });
+        const data = body.data ?? {};
+        for (const item of data.content ?? []) {
+          folders.push({
+            id: Number(item.id),
+            parentId: item.parent_id === null || item.parent_id === undefined ? null : Number(item.parent_id),
+            name: String(item.name ?? ""),
+          });
+        }
+        const totalPages = Number(data.total_pages ?? 1);
+        if (!Number.isFinite(totalPages) || page + 1 >= totalPages) break;
+        page += 1;
+      }
+      return folders;
+    },
+
+    /** Create one folder under `parentId` (or at root when null). */
+    async createFolder({ kbId, name, parentId = null }) {
+      const payload = parentId === null ? { name } : { name, parent_id: parentId };
+      const response = await call(`/v1/knowledge/bases/${kbId}/folders`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (body?.code !== 0 || !body?.data?.id) {
+        throw new SyncError(`新建目录失败：${body?.msg ?? "未知错误"}`, { code: "context0-folder" });
+      }
+      return {
+        id: Number(body.data.id),
+        parentId: body.data.parent_id === null || body.data.parent_id === undefined ? null : Number(body.data.parent_id),
+        name: String(body.data.name ?? name),
+      };
+    },
+
+    /** Place a document into a folder. */
+    async placeDocument({ kbId, documentId, folderId, expectedFolderId = null }) {
+      const response = await call(`/v1/knowledge/bases/${kbId}/folders/placement`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          document_id: documentId,
+          folder_id: folderId,
+          expected_folder_id: expectedFolderId,
+        }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (body?.code !== undefined && body.code !== 0) {
+        throw new SyncError(`归档目录失败：${body.msg ?? "未知错误"}`, { code: "context0-placement" });
+      }
+      return body.data ?? body;
+    },
+
     /** Every document of one knowledge base, all pages merged. */
     async listDocuments({ kbId }) {
       const documents = [];
@@ -168,6 +262,21 @@ export function createContext0({ endpoint, key, fetchImpl = globalThis.fetch, sl
       return body.data ?? body;
     },
   };
+}
+
+/** Default Context0 endpoint from local ctxdb0 config, if present. */
+export async function readCtxdb0Endpoint(configPath = join(homedir(), ".ctxdb0", "plugin", "config.json")) {
+  try {
+    const raw = await readFile(configPath, "utf8");
+    const parsed = JSON.parse(raw);
+    const active = parsed?.active_profile;
+    const endpoint = parsed?.profiles?.[active]?.endpoint;
+    if (typeof endpoint !== "string") return undefined;
+    const trimmed = endpoint.trim().replace(/\/+$/, "");
+    return trimmed === "" ? undefined : trimmed;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Read the operator-editable credential file, if present. */
@@ -224,8 +333,13 @@ export async function clearCredential(which, { dataDir = dataDirOf() } = {}) {
   return next;
 }
 
-/** Resolution order: credential file, then environment, then the host credential service. */
-export async function resolveCredentials({ dataDir = dataDirOf(), env = process.env, hostLookup } = {}) {
+/** Resolution order: credential file, environment, host credential service, then local ctxdb0 endpoint. */
+export async function resolveCredentials({
+  dataDir = dataDirOf(),
+  env = process.env,
+  hostLookup,
+  fallbackEndpoint = () => readCtxdb0Endpoint(),
+} = {}) {
   const stored = await readCredentials(dataDir);
   let gitlabToken = stored.gitlabToken;
   let context0Key = stored.context0Key;
@@ -254,6 +368,10 @@ export async function resolveCredentials({ dataDir = dataDirOf(), env = process.
       used.add("host");
     }
     if (!endpoint && fromHost?.endpoint) endpoint = fromHost.endpoint;
+  }
+
+  if (!endpoint && fallbackEndpoint !== undefined) {
+    endpoint = typeof fallbackEndpoint === "function" ? await fallbackEndpoint() : fallbackEndpoint;
   }
 
   if (!gitlabToken || !context0Key || !endpoint) {
@@ -306,11 +424,13 @@ export async function syncProject({
   onProgress,
 } = {}) {
   const creds = credentials ?? (await resolveCredentials({ dataDir }));
-  const gitlab = createGitLab({ token: creds.gitlabToken, fetchImpl });
+  const target = parseGitLabProject(project.gitlab);
+  if (!target.ok) throw new SyncError(target.error, { code: "gitlab-address" });
+  const gitlab = createGitLab({ token: creds.gitlabToken, fetchImpl, apiBase: target.value.apiBase });
   const context0 = createContext0({ endpoint: creds.endpoint, key: creds.context0Key, fetchImpl });
 
   const scope = scopeOfProject(project);
-  const tree = await gitlab.listTree({ project: project.gitlab, ref: project.ref });
+  const tree = await gitlab.listTree({ project: target.value.project, ref: project.ref });
   const wanted = tree.filter((path) => inScope(path, scope));
 
   const report = (phase, processed, total) => {
@@ -327,7 +447,7 @@ export async function syncProject({
   report("scan", 0, wanted.length);
   await mapLimit(wanted, concurrency, async (path) => {
     try {
-      const bytes = await gitlab.readRaw({ project: project.gitlab, path, ref: project.ref });
+      const bytes = await gitlab.readRaw({ project: target.value.project, path, ref: project.ref });
       remote.push({ path, hash: sha256Hex(bytes), bytes });
     } catch (error) {
       failed.push({ path, reason: error });
@@ -346,18 +466,63 @@ export async function syncProject({
 
   if (apply && (plan.add.length > 0 || plan.update.length > 0)) {
     const uploads = [...plan.add, ...plan.update];
+
+    // Pre-create nested folders once per unique directory path, loading each parent
+    // level lazily because Context0's folder list only returns direct children.
+    const folderIds = new Map();
+    const dirPaths = [...new Set(uploads.map((item) => folderPathOf(item.path)).filter(Boolean))].sort();
+    if (dirPaths.length > 0) {
+      try {
+        const byParentAndName = new Map();
+        const loadedParents = new Set();
+        const ensureLoaded = async (parentId) => {
+          const key = parentId ?? "root";
+          if (loadedParents.has(key)) return;
+          loadedParents.add(key);
+          const children = await context0.listFolders({ kbId: project.kbId, parentId });
+          for (const folder of children) {
+            byParentAndName.set(`${folder.parentId ?? "root"}\0${folder.name}`, folder.id);
+          }
+        };
+        for (const dirPath of dirPaths) {
+          let parentId = null;
+          for (const segment of dirPath.split("/").filter(Boolean)) {
+            await ensureLoaded(parentId);
+            const key = `${parentId ?? "root"}\0${segment}`;
+            let id = byParentAndName.get(key);
+            if (id === undefined) {
+              const created = await context0.createFolder({ kbId: project.kbId, name: segment, parentId });
+              id = created.id;
+              byParentAndName.set(key, id);
+            }
+            parentId = id;
+          }
+          if (parentId !== null) folderIds.set(dirPath, parentId);
+        }
+      } catch {
+        // Hosts or mocks without the folder API still succeed with flat uploads.
+      }
+    }
+
     let uploaded = 0;
+    const placements = [];
     report("upload", 0, uploads.length);
     await mapLimit(uploads, concurrency, async (item) => {
       try {
-        const bytes = bytesByPath.get(item.path) ?? (await gitlab.readRaw({ project: project.gitlab, path: item.path, ref: project.ref }));
-        await context0.upload({
+        const bytes = bytesByPath.get(item.path) ?? (await gitlab.readRaw({ project: target.value.project, path: item.path, ref: project.ref }));
+        const folderPath = folderPathOf(item.path);
+        const uploadedDoc = await context0.upload({
           kbId: project.kbId,
           externalId: item.path,
-          folderPath: folderPathOf(item.path),
+          folderPath,
           title: titleOf(item.path),
           bytes,
         });
+        const folderId = folderIds.get(folderPath);
+        const docId = Number(uploadedDoc?.id);
+        if (folderId !== undefined && Number.isInteger(docId) && docId > 0) {
+          placements.push({ docId, folderId });
+        }
       } catch (error) {
         failed.push({ path: item.path, reason: error });
       } finally {
@@ -365,6 +530,15 @@ export async function syncProject({
         report("upload", uploaded, uploads.length);
       }
     });
+
+    // Place documents sequentially to avoid concurrent tree_revision conflicts.
+    for (const { docId, folderId } of placements) {
+      try {
+        await context0.placeDocument({ kbId: project.kbId, documentId: docId, folderId, expectedFolderId: null });
+      } catch {
+        // Already placed or host without placement endpoint.
+      }
+    }
 
     // Read back: the uploaded hash must now equal the local hash, once.
     const after = await context0.listDocuments({ kbId: project.kbId });
@@ -378,7 +552,7 @@ export async function syncProject({
             externalId: item.path,
             folderPath: folderPathOf(item.path),
             title: titleOf(item.path),
-            bytes: bytesByPath.get(item.path) ?? (await gitlab.readRaw({ project: project.gitlab, path: item.path, ref: project.ref })),
+            bytes: bytesByPath.get(item.path) ?? (await gitlab.readRaw({ project: target.value.project, path: item.path, ref: project.ref })),
           });
         } catch (error) {
           failed.push({ path: item.path, reason: error });

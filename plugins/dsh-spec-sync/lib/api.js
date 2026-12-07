@@ -47,6 +47,7 @@ export function createConsoleApi({
   loadSchedule,
   saveSchedule,
   timerAvailable,
+  resolveKnowledgeBase,
 }) {
   return {
     async get() {
@@ -74,7 +75,34 @@ export function createConsoleApi({
 
       if (patch.projects !== undefined) {
         if (!Array.isArray(patch.projects)) throw new ApiError(400, "projects 必须是数组");
-        const normalized = normalizeConfig({ projects: patch.projects });
+        const prepared = [];
+        for (const entry of patch.projects) {
+          if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+            prepared.push(entry);
+            continue;
+          }
+          const next = { ...entry };
+          const hasKbId = Number.isInteger(next.kb_id) && next.kb_id > 0;
+          if (!hasKbId && typeof resolveKnowledgeBase === "function") {
+            const name = typeof next.name === "string" ? next.name.trim() : "";
+            if (name !== "") {
+              try {
+                const resolved = await resolveKnowledgeBase({
+                  name,
+                  create: true,
+                  description: typeof next.gitlab === "string" && next.gitlab.trim() !== ""
+                    ? `由 dsh-spec-sync 同步（${next.gitlab.trim()}）`
+                    : "",
+                });
+                next.kb_id = resolved.kb_id;
+              } catch (error) {
+                throw asClientError(error);
+              }
+            }
+          }
+          prepared.push(next);
+        }
+        const normalized = normalizeConfig({ projects: prepared });
         if (!normalized.ok) throw new ApiError(400, normalized.errors.join("；"));
         try {
           await saveConfig(normalized.value);
@@ -144,6 +172,21 @@ export function createConsoleApi({
         throw asClientError(error);
       }
       return this.get();
+    },
+
+    async resolveKb(body) {
+      const name = typeof body?.name === "string" ? body.name.trim() : "";
+      if (name === "") throw new ApiError(400, "项目名不能为空");
+      const create = body?.create === true;
+      const description = typeof body?.description === "string" ? body.description.trim() : "";
+      if (typeof resolveKnowledgeBase !== "function") {
+        throw new ApiError(501, "当前宿主不支持自动匹配知识库");
+      }
+      try {
+        return await resolveKnowledgeBase({ name, create, description });
+      } catch (error) {
+        throw asClientError(error);
+      }
     },
   };
 }

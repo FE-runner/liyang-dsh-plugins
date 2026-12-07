@@ -3,6 +3,7 @@ import { defineTool } from "@deepseek-ai/dsh-tools";
 import * as io from "./io.js";
 import { ApiError, createConsoleApi } from "./lib/api.js";
 import { enabledProjects, findProject, normalizeConfig } from "./lib/config.js";
+import { parseGitLabProject } from "./lib/gitlab.js";
 import { createSpecSyncRunner } from "./lib/tool.js";
 import {
   TICK_MS,
@@ -117,17 +118,24 @@ export function apply(ctx) {
   const api = createConsoleApi({
     loadConfig: () => io.readConfig(dataDir),
     saveConfig: (config) => io.writeConfig(config, dataDir),
-    readCredentials: () => io.readCredentials(dataDir),
+    readCredentials: async () => {
+      const stored = await io.readCredentials(dataDir);
+      if (stored.endpoint) return stored;
+      const endpoint = process.env.SPEC_SYNC_CONTEXT0_ENDPOINT || (await io.readCtxdb0Endpoint());
+      return endpoint ? { ...stored, endpoint } : stored;
+    },
     writeCredentials: (patch) => io.writeCredentials({ dataDir, ...patch }),
     clearCredential: (which) => io.clearCredential(which, { dataDir }),
     checkGitLab: async () => {
       try {
         const credentials = await io.resolveCredentials({ dataDir });
-        const gitlab = io.createGitLab({ token: credentials.gitlabToken });
         const config = await io.readConfig(dataDir);
         const first = enabledProjects(config.ok ? config.value : { projects: [] })[0];
         if (!first) return { ok: false, errors: ["还没有可用的项目"] };
-        await gitlab.listTree({ project: first.gitlab, ref: first.ref });
+        const target = parseGitLabProject(first.gitlab);
+        if (!target.ok) return { ok: false, errors: [target.error] };
+        const gitlab = io.createGitLab({ token: credentials.gitlabToken, apiBase: target.value.apiBase });
+        await gitlab.listTree({ project: target.value.project, ref: first.ref });
         return { ok: true };
       } catch (error) {
         return { ok: false, errors: [io.safeErrorOf(error) ?? String(error)] };
@@ -151,6 +159,21 @@ export function apply(ctx) {
     loadSchedule: async () => normalizeSchedule(await io.readScheduleFile(dataDir)),
     saveSchedule: async (schedule) => io.writeScheduleFile(normalizeSchedule(schedule), dataDir),
     timerAvailable: () => timerAvailable,
+    resolveKnowledgeBase: async ({ name, create, description }) => {
+      const stored = await io.readCredentials(dataDir);
+      const key = stored.context0Key || process.env.SPEC_SYNC_CONTEXT0_KEY;
+      const endpoint = stored.endpoint || process.env.SPEC_SYNC_CONTEXT0_ENDPOINT || (await io.readCtxdb0Endpoint());
+      if (!key || !endpoint) {
+        throw new ApiError(400, "请先配置 Context0 Key 与 Endpoint");
+      }
+      const context0 = io.createContext0({ endpoint, key });
+      const bases = await context0.listBases();
+      const matched = bases.find((base) => base.name === name);
+      if (matched) return { kb_id: matched.id, name: matched.name, created: false };
+      if (!create) return { kb_id: null, name, created: false };
+      const created = await context0.createBase({ name, description });
+      return { kb_id: created.id, name: created.name, created: true };
+    },
   });
 
   ctx.inject(["tools"], (scope) => {

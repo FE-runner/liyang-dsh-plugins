@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, stat } from "node:fs/promises";
+import { mkdtemp, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
   clearCredential,
   readCredentials,
+  readCtxdb0Endpoint,
   resolveCredentials,
   writeCredentials,
 } from "../io.js";
@@ -91,4 +92,25 @@ test("clearing one credential leaves the other intact", async () => {
   const stored = await readCredentials(dataDir);
   assert.equal(stored.gitlabToken, undefined);
   assert.equal(stored.context0Key, "k");
+});
+
+test("ctxdb0 config supplies the default endpoint when none is saved", async () => {
+  const dir = await tempDir();
+  const cfgPath = join(dir, "config.json");
+  await writeFile(
+    cfgPath,
+    JSON.stringify({
+      active_profile: "dsh-desktop",
+      profiles: { "dsh-desktop": { endpoint: "http://ctx0.example:8080/" } },
+    }),
+  );
+
+  assert.equal(await readCtxdb0Endpoint(cfgPath), "http://ctx0.example:8080");
+
+  const resolved = await resolveCredentials({
+    dataDir: dir,
+    env: { SPEC_SYNC_GITLAB_TOKEN: "t", SPEC_SYNC_CONTEXT0_KEY: "k" },
+    fallbackEndpoint: () => readCtxdb0Endpoint(cfgPath),
+  });
+  assert.equal(resolved.endpoint, "http://ctx0.example:8080");
 });

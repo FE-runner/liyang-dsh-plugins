@@ -17,30 +17,116 @@ window.__ModuleLoader__.load({
       return payload.value;
     }
 
+    const TEXT_SECONDARY = 'var(--dsw-alias-text-secondary, #6b7280)';
+    const BORDER = '1px solid var(--dsw-alias-border-default, #d1d5db)';
+    const BORDER_SOFT = '1px solid var(--dsw-alias-border-default, #e5e7eb)';
+    const BRAND = 'var(--dsw-alias-bg-brand, #247bbf)';
+    const ON_BRAND = 'var(--dsw-alias-text-on-brand, #fff)';
+    const DANGER = 'var(--dsw-alias-text-danger, #b91c1c)';
+
     const style = {
-      root: { display: 'grid', gap: '16px', maxWidth: '760px', fontSize: '13px', lineHeight: '1.5' },
-      hint: { color: 'var(--dsw-alias-text-secondary, #6b7280)', margin: 0 },
-      card: { display: 'grid', gap: '10px', padding: '14px', border: '1px solid var(--dsw-alias-border-default, #d1d5db)', borderRadius: '10px' },
-      title: { fontWeight: 600, margin: 0 },
-      table: { width: '100%', borderCollapse: 'collapse' },
-      th: { textAlign: 'left', fontWeight: 600, padding: '4px 6px', borderBottom: '1px solid var(--dsw-alias-border-default, #d1d5db)' },
-      td: { padding: '4px 6px', borderBottom: '1px solid var(--dsw-alias-border-default, #e5e7eb)' },
-      control: { font: 'inherit', padding: '4px 6px', color: 'inherit', background: 'transparent', border: '1px solid var(--dsw-alias-border-default, #d1d5db)', borderRadius: '6px', minWidth: 0 },
+      root: { display: 'grid', gap: '16px', maxWidth: '860px', margin: '0 auto', padding: '4px 2px 32px', fontSize: '13px', lineHeight: 1.55, color: 'inherit' },
+      header: { display: 'flex', alignItems: 'flex-start', gap: '12px' },
+      headerText: { flex: '1', display: 'grid', gap: '4px', minWidth: 0 },
+      title: { margin: 0, fontSize: '18px', lineHeight: 1.3, fontWeight: 650, letterSpacing: '-0.01em' },
+      subtitle: { margin: 0, fontSize: '12.5px', color: TEXT_SECONDARY },
+      degraded: { margin: 0, fontSize: '12px', color: DANGER },
+      card: { display: 'grid', gap: '12px', padding: '16px', border: BORDER, borderRadius: '12px' },
+      cardHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' },
+      cardHeadText: { flex: '1 1 auto', display: 'grid', gap: '2px', minWidth: 0 },
+      cardActions: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'nowrap' },
+      cardTitleRow: { display: 'inline-flex', alignItems: 'center', gap: '6px' },
+      cardTitle: { margin: 0, fontSize: '14px', fontWeight: 600 },
+      hint: { margin: 0, fontSize: '12px', color: TEXT_SECONDARY },
+      notice: { margin: 0, padding: '8px 12px', border: BORDER, borderRadius: '8px', fontSize: '12.5px', color: TEXT_SECONDARY },
+      error: { margin: 0, padding: '8px 12px', border: `1px solid ${DANGER}`, borderRadius: '8px', fontSize: '12.5px', color: DANGER },
+      errorText: { margin: 0, fontSize: '12.5px', color: DANGER },
+      grid3: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px' },
+      stack: { display: 'grid', gap: '12px' },
+      field: { display: 'grid', gap: '5px', minWidth: 0 },
+      fieldWide: { gridColumn: '1 / -1', display: 'grid', gap: '5px', minWidth: 0 },
+      options: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '6px', padding: '8px 10px', border: BORDER_SOFT, borderRadius: '8px' },
+      option: { display: 'flex', gap: '7px', alignItems: 'center', fontSize: '12px', cursor: 'pointer', minWidth: 0 },
+      labelRow: { display: 'inline-flex', alignItems: 'center', gap: '5px', minWidth: 0 },
+      label: { fontSize: '12px', color: TEXT_SECONDARY },
+      control: { font: 'inherit', width: '100%', boxSizing: 'border-box', padding: '6px 9px', color: 'inherit', background: 'transparent', border: BORDER, borderRadius: '8px', minWidth: 0 },
+      inputRow: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'nowrap' },
+      projectList: { display: 'grid', gap: '10px' },
+      project: { display: 'grid', gap: '10px', padding: '12px', border: BORDER_SOFT, borderRadius: '10px' },
+      projectHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' },
+      projectTitle: { margin: 0, fontSize: '12.5px', fontWeight: 600 },
       row: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' },
-      button: { font: 'inherit', padding: '5px 12px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-default, #d1d5db)', background: 'transparent', color: 'inherit', cursor: 'pointer' },
-      primary: { font: 'inherit', fontWeight: 600, padding: '5px 14px', borderRadius: '6px', border: 'none', background: 'var(--dsw-alias-bg-brand, #247bbf)', color: 'var(--dsw-alias-text-on-brand, #fff)', cursor: 'pointer' },
-      error: { color: 'var(--dsw-alias-text-danger, #b91c1c)', margin: 0 },
+      spacer: { flex: '1' },
+      button: { font: 'inherit', padding: '5px 12px', borderRadius: '6px', border: BORDER, background: 'transparent', color: 'inherit', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 },
+      primary: { font: 'inherit', fontWeight: 600, padding: '5px 14px', borderRadius: '6px', border: '1px solid transparent', background: BRAND, color: ON_BRAND, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 },
+      dangerButton: { font: 'inherit', padding: '5px 12px', borderRadius: '6px', border: `1px solid ${DANGER}`, background: 'transparent', color: DANGER, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 },
+      empty: { display: 'grid', gap: '8px', justifyItems: 'center', textAlign: 'center', padding: '24px 16px', border: BORDER_SOFT, borderRadius: '10px' },
+      badge: { fontSize: '11.5px', padding: '1px 8px', borderRadius: '999px', border: BORDER, color: TEXT_SECONDARY, whiteSpace: 'nowrap' },
+      badgeOn: { fontSize: '11.5px', padding: '1px 8px', borderRadius: '999px', border: `1px solid ${BRAND}`, color: BRAND, whiteSpace: 'nowrap' },
+      status: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', fontSize: '12px', color: TEXT_SECONDARY },
+      track: { height: '6px', width: '100%', borderRadius: '999px', background: BORDER_SOFT, overflow: 'hidden' },
+      fill: { height: '100%', borderRadius: '999px', background: BRAND, transition: 'width .25s ease' },
+      counts: { display: 'flex', gap: '6px', flexWrap: 'wrap' },
+      chip: { fontSize: '11.5px', padding: '1px 8px', borderRadius: '999px', border: BORDER, color: TEXT_SECONDARY, whiteSpace: 'nowrap' },
+      pre: { margin: 0, padding: '10px 12px', border: BORDER_SOFT, borderRadius: '8px', whiteSpace: 'pre-wrap', fontSize: '12px', color: TEXT_SECONDARY, maxHeight: '240px', overflow: 'auto' },
       mono: { fontFamily: 'ui-monospace, SFMono-Regular, monospace' },
+      tipWrap: { position: 'relative', display: 'inline-flex', alignItems: 'center' },
+      tipIcon: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '15px', height: '15px', borderRadius: '999px', border: BORDER, color: TEXT_SECONDARY, fontSize: '10.5px', fontWeight: 600, lineHeight: 1, cursor: 'help', userSelect: 'none', flexShrink: 0 },
+      tipBubble: { position: 'fixed', zIndex: 9999, width: '240px', maxWidth: 'calc(100vw - 24px)', padding: '7px 10px', borderRadius: '8px', background: '#1f2937', color: '#f9fafb', fontSize: '11.5px', lineHeight: 1.45, fontWeight: 400, whiteSpace: 'normal', overflowWrap: 'anywhere', boxShadow: '0 6px 18px rgba(0,0,0,0.22)', pointerEvents: 'none' },
+      toast: { position: 'fixed', top: '18px', left: '50%', transform: 'translateX(-50%)', zIndex: 10000, padding: '8px 16px', borderRadius: '8px', background: '#111827', color: '#f9fafb', fontSize: '12.5px', fontWeight: 500, boxShadow: '0 8px 24px rgba(0,0,0,0.22)', pointerEvents: 'none', whiteSpace: 'nowrap' },
+      toastError: { position: 'fixed', top: '18px', left: '50%', transform: 'translateX(-50%)', zIndex: 10000, padding: '8px 16px', borderRadius: '8px', background: DANGER, color: '#fff', fontSize: '12.5px', fontWeight: 500, boxShadow: '0 8px 24px rgba(0,0,0,0.22)', pointerEvents: 'none', maxWidth: 'min(520px, 85vw)', whiteSpace: 'normal' },
     };
 
-    const COLUMNS = [
-      ['name', '名称'],
-      ['gitlab', 'GitLab 路径'],
-      ['ref', '分支'],
-      ['kb_id', '知识库编号'],
-      ['include', '同步目录'],
-      ['enabled', '启用'],
-    ];
+    function HelpTip({ text }) {
+      const [pos, setPos] = React.useState(null);
+      const ref = React.useRef(null);
+
+      const show = () => {
+        const rect = ref.current?.getBoundingClientRect?.();
+        if (!rect) return;
+        const width = Math.min(240, window.innerWidth - 24);
+        const left = Math.max(12, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 12));
+        const below = rect.top < 96;
+        setPos(below
+          ? { left: `${left}px`, top: `${rect.bottom + 6}px`, width: `${width}px` }
+          : { left: `${left}px`, bottom: `${window.innerHeight - rect.top + 6}px`, width: `${width}px` });
+      };
+
+      const hide = () => setPos(null);
+
+      return h('span', {
+        ref,
+        style: style.tipWrap,
+        onMouseEnter: show,
+        onMouseLeave: hide,
+        onFocus: show,
+        onBlur: hide,
+        tabIndex: 0,
+        role: 'note',
+        'aria-label': text,
+        title: text,
+      },
+        h('span', { style: style.tipIcon, 'aria-hidden': 'true' }, '?'),
+        pos ? h('span', { style: { ...style.tipBubble, ...pos }, role: 'tooltip' }, text) : null,
+      );
+    }
+
+    /** Common include patterns; custom patterns can be added per project. */
+    const PRESET_INCLUDES = ['openspec/specs/**', 'docs/**', 'README.md', 'AGENTS.md'];
+
+    /** Default project name: last segment of the GitLab path, `.git` stripped. */
+    function projectNameOf(gitlab) {
+      const raw = String(gitlab ?? '').trim();
+      if (!raw) return '';
+      let path = raw;
+      try {
+        path = new URL(raw).pathname;
+      } catch {
+        // Bare `group/repo` stays as-is.
+      }
+      const last = path.split('/').filter(Boolean).pop() ?? '';
+      return last.replace(/\.git$/i, '');
+    }
 
     // Seats the host did not provide; filled by seatGuard at registration time.
     const degradedSeats = [];
@@ -64,19 +150,29 @@ window.__ModuleLoader__.load({
       const [state, setState] = React.useState(null);
       const [error, setError] = React.useState('');
       const [busy, setBusy] = React.useState(false);
-      const [job, setJob] = React.useState(null);
+      const [jobs, setJobs] = React.useState([]);
       const [notice, setNotice] = React.useState('');
+      const [toast, setToast] = React.useState(null);
+      const toastTimer = React.useRef(null);
+
+      const showToast = React.useCallback((text, kind = 'ok') => {
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        setToast({ text, kind });
+        toastTimer.current = setTimeout(() => {
+          setToast(null);
+          toastTimer.current = null;
+        }, 2800);
+      }, []);
+
+      React.useEffect(() => () => {
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+      }, []);
 
       const refresh = React.useCallback(async () => {
         try {
           const value = await call('get');
           setState(value);
           setError('');
-          const running = value.projects?.[0]?.name;
-          if (running) {
-            const status = await call('status', { project: running }).catch(() => null);
-            if (status && status.state === 'running') setJob(status);
-          }
         } catch (cause) {
           setError(cause.message);
         }
@@ -86,39 +182,54 @@ window.__ModuleLoader__.load({
         void refresh();
       }, [refresh]);
 
-      // Restore a running job by project name after a page refresh.
+      // Restore any running jobs by project name after a page refresh.
       React.useEffect(() => {
-        if (!state || job) return undefined;
+        if (!state || jobs.length > 0) return undefined;
         let cancelled = false;
         (async () => {
+          const restored = [];
           for (const project of state.projects ?? []) {
             const status = await call('status', { project: project.name }).catch(() => null);
-            if (!cancelled && status && status.state === 'running') {
-              setJob(status);
-              return;
-            }
+            if (!cancelled && status && status.state === 'running') restored.push(status);
           }
+          if (!cancelled && restored.length > 0) setJobs(restored);
         })();
         return () => {
           cancelled = true;
         };
-      }, [state, job]);
+      }, [state, jobs.length]);
 
+      const hasRunning = jobs.some((item) => item.state === 'running');
       React.useEffect(() => {
-        if (!job || job.state !== 'running') return undefined;
+        if (!hasRunning) return undefined;
         const timer = setInterval(async () => {
-          const status = await call('status', { jobId: job.jobId }).catch(() => null);
-          if (status) setJob(status.state === 'none' ? null : status);
+          const updated = await Promise.all(
+            jobs.map(async (item) => {
+              if (item.state !== 'running' || !item.jobId) return item;
+              const status = await call('status', { jobId: item.jobId }).catch(() => null);
+              return status && status.state !== 'none' ? status : item;
+            }),
+          );
+          setJobs(updated);
         }, 1500);
         return () => clearInterval(timer);
-      }, [job]);
+      }, [hasRunning, jobs]);
 
       const edit = (index, key, value) => {
         setState((current) => {
           const projects = current.projects.map((project, position) => {
             if (position !== index) return project;
-            if (key === 'include') return { ...project, include: value.split(',').map((item) => item.trim()).filter(Boolean) };
-            if (key === 'kb_id') return { ...project, kb_id: Number(value) };
+            if (key === 'gitlab') {
+              const name = projectNameOf(value);
+              const kb_id = name === project.name ? project.kb_id : null;
+              return { ...project, gitlab: value, name, kb_id };
+            }
+            if (key === 'include') {
+              const include = Array.isArray(value)
+                ? value
+                : value.split(',').map((item) => item.trim()).filter(Boolean);
+              return { ...project, include };
+            }
             return { ...project, [key]: value };
           });
           return { ...current, projects };
@@ -129,8 +240,8 @@ window.__ModuleLoader__.load({
         setState((current) => ({
           ...current,
           projects: [
+            { name: '', gitlab: '', ref: 'master', kb_id: null, include: ['openspec/specs/**'], exclude: [], enabled: true, includeDraft: '' },
             ...current.projects,
-            { name: '', gitlab: '', ref: 'master', kb_id: 1, include: ['openspec/specs/**'], exclude: [], enabled: true },
           ],
         }));
       };
@@ -139,15 +250,44 @@ window.__ModuleLoader__.load({
         setState((current) => ({ ...current, projects: current.projects.filter((_project, position) => position !== index) }));
       };
 
+      const toggleInclude = (index, pattern) => {
+        const project = state.projects[index];
+        const include = project.include ?? [];
+        const next = include.includes(pattern)
+          ? include.filter((item) => item !== pattern)
+          : [...include, pattern];
+        if (next.length === 0) {
+          setNotice('同步目录至少保留一个');
+          return;
+        }
+        edit(index, 'include', next);
+      };
+
+      const addInclude = (index) => {
+        const project = state.projects[index];
+        const pattern = (project.includeDraft ?? '').trim();
+        if (!pattern) return;
+        const include = project.include ?? [];
+        if (include.includes(pattern)) {
+          setNotice('该目录已在同步范围');
+          return;
+        }
+        edit(index, 'include', [...include, pattern]);
+        edit(index, 'includeDraft', '');
+      };
+
       const save = async () => {
         setBusy(true);
         try {
-          const value = await call('set', { projects: state.projects, schedule: state.schedule });
+          const projects = (state.projects ?? []).map(({ includeDraft, ...project }) => project);
+          const value = await call('set', { projects, schedule: state.schedule });
           setState(value);
-          setNotice('已保存');
+          setNotice('保存成功');
+          showToast('保存成功');
           setError('');
         } catch (cause) {
           setError(cause.message);
+          showToast(cause.message, 'error');
         } finally {
           setBusy(false);
         }
@@ -159,13 +299,15 @@ window.__ModuleLoader__.load({
           const patch = {};
           if (field === 'gitlab') patch.gitlabToken = state.pendingToken ?? '';
           if (field === 'context0') patch.context0Key = state.pendingKey ?? '';
-          if (field === 'endpoint') patch.endpoint = state.pendingEndpoint ?? '';
+          if (field === 'endpoint') patch.endpoint = (state.pendingEndpoint ?? state.credentials.endpoint ?? '').trim();
           const value = await call('credentials', patch);
-          setState({ ...value, pendingToken: '', pendingKey: '', pendingEndpoint: '' });
-          setNotice('凭据已保存');
+          setState({ ...value, pendingToken: '', pendingKey: '', pendingEndpoint: undefined });
+          setNotice('凭据保存成功');
+          showToast('凭据保存成功');
           setError('');
         } catch (cause) {
           setError(cause.message);
+          showToast(cause.message, 'error');
         } finally {
           setBusy(false);
         }
@@ -175,8 +317,10 @@ window.__ModuleLoader__.load({
         try {
           setState(await call('clearCredential', { which }));
           setNotice('已清除');
+          showToast('已清除');
         } catch (cause) {
           setError(cause.message);
+          showToast(cause.message, 'error');
         }
       };
 
@@ -194,106 +338,258 @@ window.__ModuleLoader__.load({
       };
 
       const start = async (apply) => {
-        const project = (state.projects ?? []).find((item) => item.enabled !== false);
-        if (!project) {
+        const targets = (state.projects ?? []).filter((item) => item.enabled !== false && (item.name ?? '').trim() !== '');
+        if (targets.length === 0) {
           setError('没有启用的项目');
           return;
         }
-        if (apply && !window.confirm('确认写入知识库？内容不一致的文档会被覆盖。')) return;
+        if (apply && !window.confirm(`确认写入 ${targets.length} 个项目的知识库（${targets.map((p) => p.name).join('、')}）？内容不一致的文档会被覆盖。`)) return;
         setBusy(true);
         try {
-          const started = await call('run', { project: project.name, apply });
-          setJob({ jobId: started.jobId, project: project.name, state: 'running' });
+          const nextJobs = [];
+          for (const project of targets) {
+            try {
+              const started = await call('run', { project: project.name, apply });
+              nextJobs.push({ jobId: started.jobId, project: project.name, state: 'running', processed: 0, total: 0 });
+            } catch (cause) {
+              nextJobs.push({ project: project.name, state: 'failed', error: cause.message });
+            }
+          }
+          setJobs(nextJobs);
           setError('');
-        } catch (cause) {
-          setError(cause.message);
         } finally {
           setBusy(false);
         }
       };
 
       if (!state) {
-        return h('div', { style: style.root }, error ? h('p', { style: style.error }, error) : h('p', { style: style.hint }, '加载中…'));
+        return h('div', { style: style.root },
+          h('div', { style: style.header },
+            h('div', { style: style.headerText },
+              h('h2', { style: style.title }, '规格同步'),
+              h('p', { style: style.subtitle }, '正在读取配置…'),
+            ),
+          ),
+          error ? h('p', { style: style.error, role: 'alert' }, error) : null,
+        );
       }
 
+      const field = (label, control, { wide = false, help = '' } = {}) => h('div', { style: wide ? style.fieldWide : style.field },
+        h('span', { style: style.labelRow },
+          h('span', { style: style.label }, label),
+          help ? h(HelpTip, { text: help }) : null,
+        ),
+        control,
+      );
+
+      const credentialField = ({ label, help, configured, value, onChange, onSave, onClear }) => h('div', { style: style.field },
+        h('div', { style: style.labelRow },
+          h('span', { style: style.label }, label),
+          help ? h(HelpTip, { text: help }) : null,
+          h('span', { style: configured ? style.badgeOn : style.badge }, configured ? '已配置' : '未配置'),
+        ),
+        h('div', { style: style.inputRow },
+          h('input', { style: { ...style.control, flex: '1 1 auto' }, type: 'password', placeholder: '留空则不修改', value, onChange }),
+          h('button', { style: style.button, onClick: onSave, disabled: busy }, '保存'),
+          configured ? h('button', { style: style.dangerButton, onClick: onClear }, '清除') : null,
+        ),
+      );
+
       return h('div', { style: style.root },
-        h('div', {},
-          h('h2', { style: style.title }, '规格同步'),
-          h('p', { style: style.hint }, '把仓库里的规格文档按内容哈希同步到 Context0 知识库。默认只读，不删除任何文档。'),
-          degradedSeats.length > 0
-            ? h('p', { style: style.hint }, `以下座位不可用，已降级：${degradedSeats.join('、')}。设置页入口与工具不受影响。`)
+        h('div', { style: style.header },
+          h('div', { style: style.headerText },
+            h('h2', { style: style.title }, '规格同步'),
+            h('p', { style: style.subtitle }, '按内容哈希把 GitLab 规格文档同步到 Context0 知识库；默认只读，不删除任何文档。'),
+            degradedSeats.length > 0
+              ? h('p', { style: style.degraded, role: 'status' }, `以下座位不可用，已降级：${degradedSeats.join('、')}。设置页入口与工具不受影响。`)
+              : null,
+          ),
+        ),
+
+        error ? h('p', { style: style.error, role: 'alert' }, error) : null,
+        notice ? h('p', { style: style.notice, role: 'status' }, notice) : null,
+        toast ? h('div', { style: toast.kind === 'error' ? style.toastError : style.toast, role: 'status' }, toast.text) : null,
+
+        h('section', { style: style.card },
+          h('div', { style: style.cardHead },
+            h('div', { style: style.cardHeadText },
+              h('div', { style: style.cardTitleRow },
+                h('h3', { style: style.cardTitle }, `项目${(state.projects ?? []).length > 0 ? ` · ${(state.projects ?? []).length}` : ''}`),
+                h(HelpTip, { text: '每项对应一个 GitLab 仓库；默认同步 openspec/specs/**，openspec/changes/** 与 **/archive/** 恒排除。' }),
+              ),
+              h('p', { style: style.hint }, '管理需要同步的仓库与目标知识库。'),
+            ),
+            h('div', { style: style.cardActions },
+              h('button', { style: style.button, onClick: addProject }, '添加项目'),
+              h('button', { style: style.button, onClick: testConnection, disabled: busy }, '测试连接'),
+            ),
+          ),
+
+          (state.projects ?? []).length === 0
+            ? h('div', { style: style.empty },
+              h('p', { style: style.hint }, '还没有项目，添加一个仓库后即可试运行同步。'),
+              h('button', { style: style.primary, onClick: addProject }, '添加第一个项目'),
+            )
+            : h('div', { style: style.projectList }, (state.projects ?? []).map((project, index) =>
+              h('div', { style: style.project, key: index },
+                h('div', { style: style.projectHead },
+                  h('div', { style: style.cardTitleRow },
+                    h('h4', { style: style.projectTitle }, (project.name ?? '').trim() || `项目 ${index + 1}`),
+                    h('span', { style: project.kb_id ? style.badgeOn : style.badge }, project.kb_id ? `知识库 #${project.kb_id}` : '保存时自动匹配/新建知识库'),
+                    h(HelpTip, { text: '项目名称自动取 GitLab 路径最后一段；保存时自动在 Context0 中匹配同名知识库，不存在则自动新建。' }),
+                  ),
+                  h('button', { style: style.dangerButton, onClick: () => removeProject(index) }, '删除'),
+                ),
+                h('div', { style: style.inputRow },
+                  h('div', { style: { ...style.field, flex: '1 1 auto' } },
+                    h('span', { style: style.labelRow },
+                      h('span', { style: style.label }, 'GitLab 路径'),
+                      h(HelpTip, { text: '支持完整 http(s) URL 或 group/repo；填完整 URL 会自动按该主机 /api/v4 请求（支持自建 GitLab）。' }),
+                    ),
+                    h('input', { style: style.control, value: project.gitlab, placeholder: 'http://git.domob-inc.cn/bmc/skills/bmc_skills_market.git', onChange: (event) => edit(index, 'gitlab', event.target.value) }),
+                  ),
+                  h('div', { style: { ...style.field, width: '130px', flexShrink: 0 } },
+                    h('span', { style: style.labelRow },
+                      h('span', { style: style.label }, '分支'),
+                      h(HelpTip, { text: '读取的 Git 分支名，默认 master。' }),
+                    ),
+                    h('input', { style: style.control, value: project.ref, onChange: (event) => edit(index, 'ref', event.target.value) }),
+                  ),
+                ),
+                h('div', { style: style.field },
+                  h('span', { style: style.labelRow },
+                    h('span', { style: style.label }, '同步目录（可多选）'),
+                    h(HelpTip, { text: '勾选常用目录或追加自定义 glob；openspec/changes/** 与 **/archive/** 恒排除，至少保留一个。' }),
+                  ),
+                  h('div', { style: style.options },
+                    Array.from(new Set([...PRESET_INCLUDES, ...(project.include ?? [])])).map((pattern) =>
+                      h('label', { key: pattern, style: style.option },
+                        h('input', { type: 'checkbox', checked: (project.include ?? []).includes(pattern), onChange: () => toggleInclude(index, pattern) }),
+                        h('span', { style: style.mono }, pattern),
+                      )),
+                  ),
+                  h('div', { style: style.inputRow },
+                    h('input', { style: { ...style.control, flex: '1 1 auto' }, placeholder: '自定义目录，如 docs/**', value: project.includeDraft ?? '', onChange: (event) => edit(index, 'includeDraft', event.target.value) }),
+                    h('button', { style: style.button, onClick: () => addInclude(index) }, '添加目录'),
+                  ),
+                ),
+                h('label', { style: { ...style.row, fontSize: '12px', cursor: 'pointer' } },
+                  h('input', { type: 'checkbox', checked: project.enabled !== false, onChange: (event) => edit(index, 'enabled', event.target.checked) }),
+                  h('span', {}, '启用该项目'),
+                ),
+              ),
+            )),
+
+          h('div', { style: style.row },
+            h('span', { style: style.hint }, '修改后点保存写入 projects.json。'),
+            h('span', { style: style.spacer }),
+            h('button', { style: style.primary, onClick: save, disabled: busy }, busy ? '保存中…' : '保存'),
+          ),
+        ),
+
+        h('section', { style: style.card },
+          h('div', { style: style.cardHeadText },
+            h('div', { style: style.cardTitleRow },
+              h('h3', { style: style.cardTitle }, '凭据'),
+              h(HelpTip, { text: '只写不回显，保存于 $DSH_HOME/dsh-spec-sync/credentials.json（权限 0600）；也可通过 SPEC_SYNC_* 环境变量提供。' }),
+            ),
+            h('p', { style: style.hint }, '保存后仅显示配置状态，不会回显明文。'),
+          ),
+          h('div', { style: style.stack },
+            credentialField({
+              label: 'GitLab Token',
+              help: '需要目标 GitLab 仓库的只读权限（read_repository / read_api）。',
+              configured: state.credentials.gitlabTokenConfigured,
+              value: state.pendingToken ?? '',
+              onChange: (event) => setState({ ...state, pendingToken: event.target.value }),
+              onSave: () => saveCredential('gitlab'),
+              onClear: () => clearCredential('gitlab'),
+            }),
+            credentialField({
+              label: 'Context0 Key',
+              help: 'Context0 知识库 API Key，与本机 ctxdb0 配置的 api_key 相同。',
+              configured: state.credentials.context0KeyConfigured,
+              value: state.pendingKey ?? '',
+              onChange: (event) => setState({ ...state, pendingKey: event.target.value }),
+              onSave: () => saveCredential('context0'),
+              onClear: () => clearCredential('context0'),
+            }),
+            h('div', { style: style.field },
+              h('span', { style: style.labelRow },
+                h('span', { style: style.label }, 'Endpoint'),
+                h(HelpTip, { text: 'Context0 服务 API 根地址（不要带尾部 /）；未手动保存时默认读取本机 ~/.ctxdb0/plugin/config.json 当前 profile 的 endpoint。' }),
+              ),
+              h('div', { style: style.inputRow },
+                h('input', { style: { ...style.control, flex: '1 1 auto' }, placeholder: 'http://host:8080', value: state.pendingEndpoint ?? state.credentials.endpoint ?? '', onChange: (event) => setState({ ...state, pendingEndpoint: event.target.value }) }),
+                h('button', { style: style.button, onClick: () => saveCredential('endpoint'), disabled: busy }, '保存'),
+              ),
+            ),
+          ),
+        ),
+
+        h('section', { style: style.card },
+          h('div', { style: style.cardHead },
+            h('div', { style: style.cardHeadText },
+              h('div', { style: style.cardTitleRow },
+                h('h3', { style: style.cardTitle }, '执行'),
+                h(HelpTip, { text: '试运行只比对 SHA-256 哈希并输出报告；执行同步会上传新增与更新，绝不删除任何文档。' }),
+              ),
+              h('p', { style: style.hint }, '先试运行确认变更，再执行同步写入知识库。'),
+            ),
+            h('div', { style: style.cardActions },
+              h('button', { style: style.button, onClick: () => start(false), disabled: busy }, '试运行'),
+              h('button', { style: style.primary, onClick: () => start(true), disabled: busy }, '执行同步'),
+            ),
+          ),
+          jobs.length > 0
+            ? h('div', { style: style.projectList }, jobs.map((item, idx) => {
+              const pct = item.total > 0 ? Math.min(100, Math.round((item.processed / item.total) * 100)) : 0;
+              return h('div', { style: style.project, key: item.jobId ?? `${item.project}-${idx}` },
+                h('div', { style: style.status },
+                  h('strong', { style: style.projectTitle }, item.project),
+                  h('span', { style: item.state === 'succeeded' ? style.badgeOn : style.badge }, item.state),
+                  item.total > 0 ? h('span', {}, `${item.processed}/${item.total} · ${item.phase ?? ''}`) : null,
+                ),
+                item.total > 0
+                  ? h('div', { style: style.track }, h('div', { style: { ...style.fill, width: `${pct}%` } }))
+                  : null,
+                item.counts
+                  ? h('div', { style: style.counts },
+                    h('span', { style: style.chip }, `新增 ${item.counts.add}`),
+                    h('span', { style: style.chip }, `更新 ${item.counts.update}`),
+                    h('span', { style: style.chip }, `未变 ${item.counts.unchanged}`),
+                    h('span', { style: style.chip }, `远端多出 ${item.counts.remoteOnly}`),
+                  )
+                  : null,
+                item.summary ? h('pre', { style: style.pre }, item.summary) : null,
+                item.error ? h('p', { style: style.errorText }, item.error) : null,
+              );
+            }))
             : null,
         ),
-        error ? h('p', { style: style.error, role: 'alert' }, error) : null,
-        notice ? h('p', { style: style.hint }, notice) : null,
 
         h('section', { style: style.card },
-          h('h3', { style: style.title }, '项目'),
-          h('table', { style: style.table },
-            h('thead', {}, h('tr', {}, COLUMNS.map(([key, label]) => h('th', { key, style: style.th }, label)), h('th', { style: style.th }, ''))),
-            h('tbody', {}, (state.projects ?? []).map((project, index) =>
-              h('tr', { key: index },
-                h('td', { style: style.td }, h('input', { style: style.control, value: project.name, onChange: (event) => edit(index, 'name', event.target.value) })),
-                h('td', { style: style.td }, h('input', { style: style.control, value: project.gitlab, onChange: (event) => edit(index, 'gitlab', event.target.value) })),
-                h('td', { style: style.td }, h('input', { style: style.control, value: project.ref, onChange: (event) => edit(index, 'ref', event.target.value) })),
-                h('td', { style: style.td }, h('input', { style: style.control, type: 'number', value: project.kb_id, onChange: (event) => edit(index, 'kb_id', event.target.value) })),
-                h('td', { style: style.td }, h('input', { style: style.control, value: (project.include ?? []).join(', '), onChange: (event) => edit(index, 'include', event.target.value) })),
-                h('td', { style: style.td }, h('input', { type: 'checkbox', checked: project.enabled !== false, onChange: (event) => edit(index, 'enabled', event.target.checked) })),
-                h('td', { style: style.td }, h('button', { style: style.button, onClick: () => removeProject(index) }, '删除')),
-              ))),
+          h('div', { style: style.cardHeadText },
+            h('div', { style: style.cardTitleRow },
+              h('h3', { style: style.cardTitle }, '定时'),
+              h(HelpTip, { text: '宿主进程内定时，按「距上次成功执行超过间隔」触发；宿主未运行时不执行也不补跑历史，只有真正写入成功才计为成功。' }),
+            ),
+            h('p', { style: style.hint }, '按间隔自动同步启用中的项目。'),
           ),
-          h('p', { style: style.hint }, '默认只同步 openspec/specs/**，默认分支 master；changes/ 与 archive/ 恒排除。'),
-          h('div', { style: style.row },
-            h('button', { style: style.button, onClick: addProject }, '添加项目'),
-            h('button', { style: style.button, onClick: testConnection, disabled: busy }, '测试连接'),
-            h('button', { style: style.primary, onClick: save, disabled: busy }, '保存'),
+          state.timerAvailable === false
+            ? h('p', { style: style.errorText }, '当前宿主不支持定时（未探测到 timer 服务），定时已禁用。')
+            : null,
+          h('div', { style: style.inputRow },
+            h('label', { style: { ...style.row, cursor: 'pointer', flexWrap: 'nowrap' } },
+              h('input', { type: 'checkbox', checked: state.schedule.enabled, onChange: (event) => setState({ ...state, schedule: { ...state.schedule, enabled: event.target.checked } }) }),
+              h('span', { style: { whiteSpace: 'nowrap' } }, '启用定时'),
+            ),
+            h('span', { style: { ...style.hint, whiteSpace: 'nowrap' } }, '间隔'),
+            h('input', { style: { ...style.control, width: '80px', flexShrink: 0 }, type: 'number', min: 1, value: state.schedule.intervalHours, onChange: (event) => setState({ ...state, schedule: { ...state.schedule, intervalHours: Number(event.target.value) } }) }),
+            h('span', { style: { ...style.hint, whiteSpace: 'nowrap' } }, '小时'),
+            h('span', { style: style.spacer }),
+            h('button', { style: style.button, onClick: save, disabled: busy }, '保存'),
           ),
-        ),
-
-        h('section', { style: style.card },
-          h('h3', { style: style.title }, '凭据（只写不回显）'),
-          h('div', { style: style.row },
-            h('span', {}, `GitLab Token：${state.credentials.gitlabTokenConfigured ? '已配置' : '未配置'}`),
-            h('input', { style: style.control, type: 'password', placeholder: '留空则不修改', value: state.pendingToken ?? '', onChange: (event) => setState({ ...state, pendingToken: event.target.value }) }),
-            h('button', { style: style.button, onClick: () => saveCredential('gitlab'), disabled: busy }, '保存'),
-            h('button', { style: style.button, onClick: () => clearCredential('gitlab') }, '清除'),
-          ),
-          h('div', { style: style.row },
-            h('span', {}, `Context0 Key：${state.credentials.context0KeyConfigured ? '已配置' : '未配置'}`),
-            h('input', { style: style.control, type: 'password', placeholder: '留空则不修改', value: state.pendingKey ?? '', onChange: (event) => setState({ ...state, pendingKey: event.target.value }) }),
-            h('button', { style: style.button, onClick: () => saveCredential('context0'), disabled: busy }, '保存'),
-            h('button', { style: style.button, onClick: () => clearCredential('context0') }, '清除'),
-          ),
-          h('div', { style: style.row },
-            h('span', {}, 'Endpoint'),
-            h('input', { style: style.control, value: state.pendingEndpoint ?? state.credentials.endpoint ?? '', onChange: (event) => setState({ ...state, pendingEndpoint: event.target.value }) }),
-            h('button', { style: style.button, onClick: () => saveCredential('endpoint'), disabled: busy }, '保存'),
-          ),
-          h('p', { style: style.hint }, '凭据存放于 $DSH_HOME/dsh-spec-sync/credentials.json（权限 0600），不会回显。'),
-        ),
-
-        h('section', { style: style.card },
-          h('h3', { style: style.title }, '执行'),
-          h('div', { style: style.row },
-            h('button', { style: style.button, onClick: () => start(false), disabled: busy }, '试运行'),
-            h('button', { style: style.primary, onClick: () => start(true), disabled: busy }, '执行同步'),
-            job ? h('span', { style: style.hint }, `状态：${job.state}${job.total > 0 ? ` · 进度 ${job.processed}/${job.total}（${job.phase ?? ''}）` : ''}${job.counts ? ` · 新增 ${job.counts.add} / 更新 ${job.counts.update} / 未变 ${job.counts.unchanged} / 远端多出 ${job.counts.remoteOnly}` : ''}`) : null,
-          ),
-          job?.summary ? h('pre', { style: { ...style.hint, whiteSpace: 'pre-wrap' } }, job.summary) : null,
-          job?.error ? h('p', { style: style.error }, job.error) : null,
-        ),
-
-        h('section', { style: style.card },
-          h('h3', { style: style.title }, '定时'),
-          state.timerAvailable === false ? h('p', { style: style.hint }, '当前宿主不支持定时（未探测到 timer 服务），定时已禁用。') : null,
-          h('div', { style: style.row },
-            h('label', {}, h('input', { type: 'checkbox', checked: state.schedule.enabled, onChange: (event) => setState({ ...state, schedule: { ...state.schedule, enabled: event.target.checked } }) }), ' 启用定时'),
-            h('span', {}, '间隔'),
-            h('input', { style: style.control, type: 'number', min: 1, value: state.schedule.intervalHours, onChange: (event) => setState({ ...state, schedule: { ...state.schedule, intervalHours: Number(event.target.value) } }) }),
-            h('span', {}, '小时'),
-            h('button', { style: style.primary, onClick: save, disabled: busy }, '保存'),
-          ),
-          h('p', { style: style.hint }, '按「距上次成功执行超过间隔」补偿触发；宿主未运行时不会执行，也不会补跑历史。只有真正写入的执行才计为「成功」。'),
         ),
       );
     }
@@ -306,20 +602,6 @@ window.__ModuleLoader__.load({
           id: 'dsh-spec-sync',
           order: 42,
           label: () => '规格同步',
-        }, ConsolePage));
-
-        // The sidebar and main seats are not guaranteed by the host.
-        seatGuard(ctx.slots, 'sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist',
-          id: 'dsh-spec-sync',
-          order: 9,
-          label: () => '规格同步',
-        }, ConsolePage));
-
-        seatGuard(ctx.slots, 'main', () => ctx.slots.register({
-          name: 'main',
-          id: 'dsh-spec-sync-page',
-          order: 42,
         }, ConsolePage));
       },
     };

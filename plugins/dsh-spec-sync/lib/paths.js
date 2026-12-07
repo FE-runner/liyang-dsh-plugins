@@ -70,7 +70,7 @@ export function folderPathOf(path) {
   return slash === -1 ? "" : path.slice(0, slash);
 }
 
-/** Upload title: the file name without its `.md` extension. */
+/** Upload title: the file name without its `.md` extension (the directory tree carries the path). */
 export function titleOf(path) {
   const name = path.slice(path.lastIndexOf("/") + 1);
   return name.replace(/\.md$/i, "");

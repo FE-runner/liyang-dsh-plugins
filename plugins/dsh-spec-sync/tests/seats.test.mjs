@@ -9,9 +9,9 @@ async function clientSource() {
   return readFile(join(import.meta.dirname, "..", "client.js"), "utf8");
 }
 
-test("the settings seat is required and the other two are optional", () => {
+test("the settings seat is the only seat", () => {
   assert.equal(SEATS.settings, "settings.section");
-  assert.deepEqual(OPTIONAL_SEATS, [SEATS.panel, SEATS.main]);
+  assert.deepEqual(OPTIONAL_SEATS, []);
 });
 
 test("the browser bundle references every declared seat", async () => {
@@ -37,4 +37,10 @@ test("the browser bundle registers seats through the degrading guard", async () 
 test("the page surfaces which seats degraded", async () => {
   const source = await clientSource();
   assert.equal(source.includes("已降级"), true, "页面需要显示降级提示");
+});
+
+test("the client contributes only the settings section", async () => {
+  const source = await clientSource();
+  assert.equal(source.includes("sidebar.panellist"), false, "不应再注册侧栏入口");
+  assert.equal(source.includes("name: 'main'"), false, "不应再注册主区域面板");
 });

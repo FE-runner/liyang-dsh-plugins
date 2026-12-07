@@ -212,3 +212,30 @@ test("a broken progress consumer cannot fail the run", async () => {
   assert.equal(result.plan.add.length, 3);
   assert.equal(result.failed.length, 0);
 });
+
+test("a full GitLab URL routes tree and raw requests to that host's API root", async () => {
+  const dataDir = await tempDir();
+  const { fetchImpl } = makeFetch({ serverHashes: {} });
+  const seenUrls = [];
+  const spyFetch = async (url, init) => {
+    seenUrls.push(url);
+    return fetchImpl(url, init);
+  };
+
+  const selfHosted = {
+    ...project,
+    name: "bmc_skills_market",
+    gitlab: "http://git.domob-inc.cn/bmc/skills/bmc_skills_market.git",
+  };
+  await syncProject({ project: selfHosted, apply: false, credentials, fetchImpl: spyFetch, dataDir });
+
+  const gitlabUrls = seenUrls.filter((url) => url.includes("/repository/"));
+  assert.ok(gitlabUrls.length > 0);
+  for (const url of gitlabUrls) {
+    assert.equal(
+      url.startsWith("http://git.domob-inc.cn/api/v4/projects/bmc%2Fskills%2Fbmc_skills_market/repository/"),
+      true,
+      `unexpected GitLab URL: ${url}`,
+    );
+  }
+});

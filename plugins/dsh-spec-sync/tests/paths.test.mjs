@@ -41,7 +41,7 @@ test("only markdown counts", () => {
   assert.equal(inScope("openspec/specs/rbac/spec.json", scopeOfProject({ include: ["openspec/specs/**"] })), false);
 });
 
-test("external id is the repository-relative path, folder path its parent", () => {
+test("external id is the repository-relative path, folder path its parent, title its filename", () => {
   const path = "openspec/specs/rbac/spec.md";
   assert.equal(externalIdOf(path), path);
   assert.equal(folderPathOf(path), "openspec/specs/rbac");

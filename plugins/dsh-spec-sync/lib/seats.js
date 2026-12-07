@@ -7,9 +7,7 @@
  */
 export const SEATS = {
   settings: "settings.section",
-  panel: "sidebar.panellist",
-  main: "main",
 };
 
 /** Seats the plugin can live without. */
-export const OPTIONAL_SEATS = [SEATS.panel, SEATS.main];
+export const OPTIONAL_SEATS = [];

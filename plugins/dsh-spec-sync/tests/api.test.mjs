@@ -125,3 +125,25 @@ test("an unknown credential type is rejected", async () => {
   const api = createConsoleApi(deps);
   await assert.rejects(() => api.clearCredential({ which: "endpoint" }), /未知的凭据类型/);
 });
+
+test("set auto-resolves or creates kb_id by project name when omitted", async () => {
+  let requested = null;
+  const { deps, written } = buildDeps({
+    resolveKnowledgeBase: async ({ name, create }) => {
+      requested = { name, create };
+      return { kb_id: 42, name, created: true };
+    },
+  });
+  const api = createConsoleApi(deps);
+  await api.set({
+    projects: [{
+      name: "bmc_skills_market",
+      gitlab: "http://git.domob-inc.cn/bmc/skills/bmc_skills_market.git",
+      kb_id: null,
+      ref: "master",
+      include: ["openspec/specs/**"],
+    }],
+  });
+  assert.deepEqual(requested, { name: "bmc_skills_market", create: true });
+  assert.equal(written.config[0].projects[0].kbId, 42);
+});
