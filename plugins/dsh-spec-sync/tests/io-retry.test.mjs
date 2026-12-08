@@ -86,3 +86,34 @@ test("a 4xx other than 429 is not retried", async () => {
   );
   assert.equal(calls, 1);
 });
+test("a deterministic connection reset is not retried and is marked payload-rejected", async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    const error = new TypeError("fetch failed");
+    error.cause = { code: "ECONNRESET" };
+    throw error;
+  };
+
+  await assert.rejects(
+    () => requestWithRetry({ fetchImpl, url: "http://x", init: {}, attempts: 3, sleep: noSleep }),
+    (error) => error instanceof SyncError && error.code === "payload-rejected" && /ECONNRESET/.test(error.message),
+  );
+  assert.equal(calls, 1, "the same body would be rejected again, so no retry");
+});
+
+test("other network failures keep the cause code and stay retryable", async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    const error = new TypeError("fetch failed");
+    error.cause = { code: "ETIMEDOUT" };
+    throw error;
+  };
+
+  await assert.rejects(
+    () => requestWithRetry({ fetchImpl, url: "http://x", init: {}, attempts: 3, sleep: noSleep }),
+    (error) => error instanceof SyncError && error.code === "network" && /ETIMEDOUT/.test(error.message),
+  );
+  assert.equal(calls, 3);
+});

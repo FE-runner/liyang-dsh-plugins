@@ -109,13 +109,22 @@ export async function requestWithRetry({
       lastError = new SyncError(message, { status: response.status, code: "http" });
     } catch (error) {
       if (error instanceof SyncError && error.code !== "throttled" && !RETRYABLE.has(error.status)) throw error;
+      // A reset caused by the request body itself is deterministic: retrying
+      // sends the same bytes and gets the same reset.
+      if (error?.cause?.code === "ECONNRESET") {
+        const detail = safeError(error);
+        throw new SyncError(`${detail}（ECONNRESET）`, { code: "payload-rejected" });
+      }
       lastError = error;
       if (attempt === attempts - 1) break;
     }
     await sleep(Math.min(retryAfterMs || baseDelayMs * 2 ** attempt, maxDelayMs));
     retryAfterMs = 0;
   }
-  throw lastError instanceof SyncError ? lastError : new SyncError(safeError(lastError), { code: "network" });
+  if (lastError instanceof SyncError) throw lastError;
+  const causeCode = lastError?.cause?.code ?? lastError?.code ?? "";
+  const detail = safeError(lastError);
+  throw new SyncError(causeCode ? `${detail}（${causeCode}）` : detail, { code: "network" });
 }
 
 export function createGitLab({ token, fetchImpl = globalThis.fetch, apiBase = DEFAULT_API_BASE, sleep } = {}) {
@@ -995,6 +1004,22 @@ function resolveRunTargets(project, requestedTarget = "all") {
   return [requestedTarget];
 }
 
+/**
+ * Context0 sits behind a gateway that resets the connection when the uploaded
+ * body matches a security rule (e.g. a spec quoting `../../etc/passwd`).
+ * The reset carries no HTTP status, so explain it instead of "fetch failed".
+ */
+function explainUploadFailure(error) {
+  if (error?.code === "payload-rejected") {
+    return new SyncError(
+      `${safeError(error)}：该文档内容被 Context0 服务端安全策略拒绝（连接被重置）。` +
+        "常见触发是规格里引用了路径穿越样式（如 ../../etc/passwd）；可用项目的 exclude 排除该文件，或联系 Context0 管理员放行。",
+      { code: "payload-rejected" },
+    );
+  }
+  return error;
+}
+
 async function syncToContext0({
   project,
   apply,
@@ -1073,7 +1098,7 @@ async function syncToContext0({
           placements.push({ docId, folderId });
         }
       } catch (error) {
-        failed.push({ path: item.path, reason: error });
+        failed.push({ path: item.path, reason: explainUploadFailure(error) });
       } finally {
         uploaded += 1;
         report("upload", uploaded, uploads.length);
