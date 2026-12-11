@@ -25,6 +25,8 @@ window.__ModuleLoader__.load({
     const CONVERSATION_SLOT = 'sidechat.conversation'
     /** Client locale namespace. */
     const NS = 'sideChat'
+    /** Host route prefix for detaching ephemeral side-chat Sessions. */
+    const API_ROUTE = '/dsh-side-chat/api'
 
     /** Shared menu primitive, when this lane exposes it. */
     let MenuItemButton
@@ -40,7 +42,7 @@ window.__ModuleLoader__.load({
       newAside: 'Side chat',
       newAsideBusy: 'Opening…',
       newAsideFailed: 'Side chat failed',
-      newAsideHint: 'Open a new conversation in the right Sidebar; this one keeps running',
+      newAsideHint: 'Branch this conversation into the right Sidebar; this one keeps running',
     }
     const zh = {
       openAside: '在右侧栏打开',
@@ -48,7 +50,7 @@ window.__ModuleLoader__.load({
       newAside: '侧栏聊天',
       newAsideBusy: '正在打开…',
       newAsideFailed: '侧栏创建失败',
-      newAsideHint: '在右侧栏开一段新对话，当前这轮不中断',
+      newAsideHint: '把当前会话分支到右侧栏继续聊，当前这轮不中断',
     }
 
     const style = {
@@ -247,19 +249,19 @@ window.__ModuleLoader__.load({
       }, props.t('forkAside'))
     }
 
-    /** Composer-dock action: start a blank side chat in the current Session's directory. */
+    /** Composer-dock action: branch the current Session into the side chat. */
     function NewAsideButton(props) {
       return h('button', {
         type: 'button',
         style: style.dockButton,
         title: props.t('newAside'),
-        onClick: () => { props.newAside(props.sessionId) },
+        onClick: () => { props.forkAside(props.sessionId) },
       }, props.t('newAside'))
     }
 
     /**
-     * Header action: the visible way into a blank side chat. It reports its own
-     * progress and failure, because a Silent rejection here is indistinguishable
+     * Header action: the visible way into a side chat. It reports its own
+     * progress and failure, because a silent rejection here is indistinguishable
      * from "the button did nothing".
      */
     function SideChatHeaderAction(props) {
@@ -283,7 +285,7 @@ window.__ModuleLoader__.load({
         onClick: () => {
           if (phase === 'busy') return
           setPhase('busy')
-          Promise.resolve(props.newAside(props.sessionId)).then(
+          Promise.resolve(props.forkAside(props.sessionId)).then(
             () => { setPhase('idle') },
             (reason) => {
               console.warn('dsh-side-chat: header action failed', reason)
@@ -311,25 +313,71 @@ window.__ModuleLoader__.load({
         })
       }
 
-      /** Fork one Session and open the branch beside it. */
-      function forkAside(sessionId) {
-        void ctx.sessions.fork({ sessionId, increaseTitle: true }).then((childId) => {
-          openAside(childId)
-        }).catch((reason) => {
-          console.warn('dsh-side-chat: fork for the side chat failed', reason)
-        })
+      /**
+       * Ask the Host to detach a side-chat Session from every Workspace so it
+       * stays out of the left sidebar tree. Best-effort: a detach failure is
+       * logged and never blocks opening the already-created Session.
+       * @param {string} childId - Session id to detach.
+       * @returns {Promise<void>} resolves once detach finishes or degrades.
+       */
+      async function detachAside(childId) {
+        if (typeof globalThis.fetch !== 'function') return
+        try {
+          const response = await globalThis.fetch(`${API_ROUTE}/detach`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId: childId }),
+          })
+          const payload = await response.json().catch(() => ({}))
+          if (!response.ok || payload.ok === false) {
+            console.warn('dsh-side-chat: detach failed', payload.error ?? `HTTP ${response.status}`)
+          }
+        } catch (reason) {
+          console.warn('dsh-side-chat: detach request failed', reason)
+        }
       }
 
       /**
-       * Create a blank Session in the current directory and open it beside the
-       * current one. The Host catalogues it, so it is a real conversation the
-       * user can later continue in the main view.
-       * @returns {Promise<void>} rejects when creation or opening failed.
+       * Detect the specific Host error emitted when a Session has no completed
+       * turn yet, so side chat can fall back to a blank unattached Session.
+       * @param {unknown} reason - rejection from `sessions.fork`.
+       * @returns {boolean} true when the source Session is still blank.
        */
-      function newAside(sessionId) {
-        const cwd = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
-        return Promise.resolve(ctx.sessions.create(cwd === undefined ? {} : { cwd }))
-          .then((created) => { openAside(created) })
+      function isForkUnavailable(reason) {
+        const code = reason?.code ?? reason?.data?.code
+        if (code === 'session/fork-unavailable') return true
+        const message = typeof reason === 'string' ? reason : reason?.message
+        return typeof message === 'string' && message.includes('no completed turn')
+      }
+
+      /**
+       * Fork one Session and open the branch beside it (keeps it in the
+       * Workspace list, used by the explicit "Branch into side chat" row action).
+       * @returns {Promise<void>} rejects when forking or opening failed.
+       */
+      function forkAside(sessionId) {
+        return Promise.resolve(ctx.sessions.fork({ sessionId, increaseTitle: true }))
+          .then((childId) => { openAside(childId) })
+      }
+
+      /**
+       * Open a side chat seeded with the current Session's completed turns,
+       * detached from the Workspace list so the left sidebar stays clean.
+       * Falls back to a blank unattached Session when the parent has no
+       * completed turn yet.
+       * @returns {Promise<void>} rejects when creation/forking or opening failed.
+       */
+      async function ephemeralAside(sessionId) {
+        let childId
+        try {
+          childId = await ctx.sessions.fork({ sessionId, increaseTitle: true })
+          await detachAside(childId)
+        } catch (reason) {
+          if (!isForkUnavailable(reason)) throw reason
+          const cwd = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
+          childId = await ctx.sessions.create(cwd === undefined ? {} : { cwd })
+        }
+        openAside(childId)
       }
 
       ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
@@ -343,7 +391,14 @@ window.__ModuleLoader__.load({
         name: 'sidebar.workspaces.session.menu.item',
         id: 'side-chat.fork',
         order: 330,
-        inject: () => ({ forkAside, t }),
+        inject: () => ({
+          forkAside: (sessionId) => {
+            void forkAside(sessionId).catch((reason) => {
+              console.warn('dsh-side-chat: fork for the side chat failed', reason)
+            })
+          },
+          t,
+        }),
       }, ForkAsideRow))
 
       ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
@@ -351,9 +406,9 @@ window.__ModuleLoader__.load({
         id: 'side-chat.new',
         order: 10,
         inject: () => ({
-          newAside: (sessionId) => {
-            void newAside(sessionId).catch((reason) => {
-              console.warn('dsh-side-chat: creating a blank side chat failed', reason)
+          forkAside: (sessionId) => {
+            void ephemeralAside(sessionId).catch((reason) => {
+              console.warn('dsh-side-chat: branching into a side chat failed', reason)
             })
           },
           t,
@@ -364,7 +419,7 @@ window.__ModuleLoader__.load({
         name: 'conversation.session.header.actions',
         id: 'side-chat.header',
         order: 30,
-        inject: () => ({ newAside, t }),
+        inject: () => ({ forkAside: ephemeralAside, t }),
       }, SideChatHeaderAction))
 
       // The tab registry and the resource service are provided by other rows, so

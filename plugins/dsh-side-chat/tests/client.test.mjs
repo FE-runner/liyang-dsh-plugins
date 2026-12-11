@@ -18,11 +18,17 @@ const waited = []
 const injected = []
 /** Every `openResource` call the module made. */
 const opened = []
-/** Every `fork` and `create` request the module made. */
+/** Every `fork`, `create`, and `detach` request the module made. */
 const forks = []
 const creates = []
+const fetches = []
 /** The registered Sidebar tab definition. */
 let tabDefinition
+
+globalThis.fetch = async (url, init) => {
+  fetches.push({ url, body: JSON.parse(init?.body ?? '{}') })
+  return { ok: true, status: 200, json: async () => ({ ok: true, value: { detached: ['ws-1'] } }) }
+}
 
 const registrations = []
 globalThis.window = {
@@ -184,30 +190,52 @@ test('forking a row opens the branch it created', async () => {
   })
 })
 
-test('a blank side chat is created in the current Session directory', async () => {
+test('composer dock button branches the current Session and detaches it from the sidebar', async () => {
   const dock = registered.find((entry) => entry.name === 'conversation.composer.dock')
-  dock.inject().newAside('session-blank')
-  await Promise.resolve()
-  await Promise.resolve()
-  assert.deepEqual(creates, [{ cwd: '/tmp/project' }])
+  dock.inject().forkAside('session-blank')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(forks.at(-1), { sessionId: 'session-blank', increaseTitle: true })
+  assert.deepEqual(fetches.at(-1), {
+    url: '/dsh-side-chat/api/detach',
+    body: { sessionId: 'session-forked' },
+  })
+  assert.equal(creates.length, 0, 'side chat does not create a blank session when fork succeeds')
+  assert.equal(opened.at(-1).address, addressOf('session-forked'))
+})
+
+test('header action branches the current Session and detaches it from the sidebar', async () => {
+  const header = registered.find((entry) => entry.name === 'conversation.session.header.actions')
+  await header.inject().forkAside('session-named')
+  assert.deepEqual(forks.at(-1), { sessionId: 'session-named', increaseTitle: true })
+  assert.deepEqual(fetches.at(-1), {
+    url: '/dsh-side-chat/api/detach',
+    body: { sessionId: 'session-forked' },
+  })
+  assert.equal(opened.at(-1).address, addressOf('session-forked'))
+})
+
+test('header action falls back to an unattached blank session when the parent has no completed turn', async () => {
+  const blankParent = makeContext()
+  blankParent.sessions.fork = async () => {
+    const err = new Error('session "session-blank" has no completed turn to fork from')
+    err.code = 'session/fork-unavailable'
+    throw err
+  }
+  moduleFace.apply(blankParent)
+  const header = registered.filter((entry) => entry.name === 'conversation.session.header.actions').at(-1)
+  await header.inject().forkAside('session-blank')
+  assert.deepEqual(creates.at(-1), { cwd: '/tmp/project' })
   assert.equal(opened.at(-1).address, addressOf('session-created'))
 })
 
-test('a Session without a known directory still gets a blank side chat', async () => {
-  const dock = registered.find((entry) => entry.name === 'conversation.composer.dock')
-  dock.inject().newAside('session-unknown')
-  await Promise.resolve()
-  await Promise.resolve()
-  assert.deepEqual(creates.at(-1), {}, 'no cwd means the Host default')
-})
-
-test('a rejected creation reaches the header action instead of vanishing', async () => {
-  // A second context whose creation fails: the header button must be able to
-  // show its failure state, so `newAside` may not swallow the rejection.
+test('a rejected fork reaches the header action instead of vanishing', async () => {
+  // A second context whose fork fails with a real error: the header button must
+  // be able to show its failure state, so `forkAside` may not swallow it.
   const failing = makeContext()
-  failing.sessions.create = async () => { throw new Error('session/provider-models-unavailable') }
+  failing.sessions.fork = async () => { throw new Error('session/fork-failed') }
   moduleFace.apply(failing)
+  const openedCount = opened.length
   const header = registered.filter((entry) => entry.name === 'conversation.session.header.actions').at(-1)
-  await assert.rejects(header.inject().newAside('session-blank'), /provider-models-unavailable/)
-  assert.equal(opened.at(-1).address, addressOf('session-created'), 'no tab opens for a failed creation')
+  await assert.rejects(header.inject().forkAside('session-blank'), /fork-failed/)
+  assert.equal(opened.length, openedCount, 'no tab opens for a failed fork')
 })
