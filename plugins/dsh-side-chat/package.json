@@ -1,6 +1,6 @@
 {
   "name": "@lyhx/dsh-side-chat",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Open another DSH conversation in the right Sidebar while the current Session keeps running.",
   "license": "MIT",
