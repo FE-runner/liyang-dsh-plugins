@@ -7,7 +7,7 @@
 | 插件 | 说明 | 版本 |
 | --- | --- | --- |
 | [dsh-multi-model-verify](plugins/dsh-multi-model-verify/README.md) | 两个模型并排分析同一任务，第三个模型在匿名标签下审核并裁决 | 0.3.0 |
-| [dsh-side-chat](plugins/dsh-side-chat/README.md) | 在右侧栏开另一段对话（已有会话 / 分支 / 新建），主会话不被打断 | 0.1.0 |
+| [dsh-side-chat](plugins/dsh-side-chat/README.md) | 在右侧栏开另一段对话（已有会话 / 分支 / 无痕侧栏），主会话不被打断 | 0.2.0 |
 
 ### dsh-side-chat
 
